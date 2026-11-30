@@ -45,9 +45,12 @@
   .minimal-workspace .moves-sidebar .match-status { order: -1; margin: 0; border: 0; border-bottom: 1px solid var(--edge); border-radius: 0; }
   .minimal-workspace .status-heading { min-width: 0; overflow-wrap: anywhere; }
   .minimal-workspace .match-status .button-row { gap: 0; margin-left: auto; }
+  /* "Show moves" scrolls the panel under the sticky topbar, so it may fill what the topbar and
+     toolbar leave. A fixed third of the viewport left one move row on in-app browser heights. */
   .minimal-workspace .moves-sidebar {
-    height: clamp(200px, 34dvh, 300px);
-    min-height: 200px;
+    height: max(240px, min(520px, calc(100vh - 140px - env(safe-area-inset-top) - env(safe-area-inset-bottom))));
+    height: max(240px, min(520px, calc(100dvh - 140px - env(safe-area-inset-top) - env(safe-area-inset-bottom))));
+    min-height: 240px;
     margin-top: 0;
     scroll-margin-top: calc(64px + env(safe-area-inset-top));
   }
@@ -65,6 +68,10 @@
   .minimal-workspace .moves-sidebar:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
   .minimal-workspace .focus-page { margin: 0 auto; padding: 12px 8px 24px; }
   .minimal-workspace .focus-page > :is(.panel-heading, .focus-nav) { position: sticky; top: 0; z-index: 20; padding-top: env(safe-area-inset-top); background: var(--page); }
+  /* The online overlay scrolls itself; its top padding left a strip above the stuck heading where
+     the scrolled content showed through, so the heading carries that space instead. */
+  .minimal-workspace .online-overlay { padding-top: 0; }
+  .minimal-workspace .online-overlay .online-workspace > .panel-heading { padding-top: max(16px, env(safe-area-inset-top)); }
   .minimal-workspace .focus-page .panel-heading h2 { margin-block: 12px; }
   .minimal-workspace .focus-page .button { min-height: 44px; }
   .minimal-workspace .focus-page :is(input, select, textarea),
@@ -76,7 +83,7 @@
 
 /* A short landscape viewport gives the moves and toolbar their own column. */
 @media (min-width: 640px) and (max-width: 1000px) and (max-height: 500px) {
-  .minimal-workspace { --board-size: min(440px, calc(100dvh - 180px), calc(50vw - 36px)); padding-bottom: 16px; }
+  .minimal-workspace { --board-size: min(440px, calc(100dvh - 140px - env(safe-area-inset-top) - env(safe-area-inset-bottom)), calc(50vw - 36px)); padding-bottom: 16px; }
   .minimal-workspace .topbar { min-height: calc(48px + env(safe-area-inset-top)); max-width: calc(var(--board-size) + 320px); }
   .minimal-workspace .match-layout { grid-template-columns: minmax(0, var(--board-size)) minmax(0, 296px); max-width: calc(var(--board-size) + 320px); gap: 24px; }
   .minimal-workspace .player-row { height: 36px; }
@@ -84,7 +91,7 @@
   .minimal-workspace .captured-pieces img { width: 14px; height: 14px; }
   .minimal-workspace .clock { height: 32px; min-width: 72px; padding: 0 8px; font-size: 20px; }
   .minimal-workspace .match-status { min-height: 44px; }
-  .minimal-workspace .moves-sidebar { height: calc(100dvh - 132px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); min-height: 140px; }
+  .minimal-workspace .moves-sidebar { height: calc(100vh - 132px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); height: calc(100dvh - 132px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); min-height: 140px; }
   .minimal-workspace .board-tools {
     left: auto;
     right: max(12px, env(safe-area-inset-right), calc((100vw - var(--board-size) - 320px) / 2));
@@ -106,4 +113,20 @@
   .minimal-workspace .game-result-card[data-video] .game-result-summary,
   .minimal-workspace .game-result-card[data-video] .game-result-new { display: none; }
   .minimal-workspace .game-result-card[data-video] .button { width: 100%; min-height: 44px; }
+}
+
+/* Webviews without dynamic viewport units (Chrome before 108, Safari before 15.4) drop the
+   board sizes set in dvh, and the board collapses. They get the same sizes in plain vh. */
+@supports not (height: 1dvh) {
+  .minimal-workspace { --board-size: min(800px, max(320px, calc(100vh - var(--board-chrome))), calc(100vw - 440px - var(--rail-offset))); }
+  .online-workspace .online-match { --online-board-size: min(78vh, calc(100vw - 520px), 860px); }
+  @media (max-width: 760px) {
+    .online-workspace .online-match { --online-board-size: min(calc(100vw - 24px), 78vh); }
+  }
+  @media (max-width: 760px), (max-width: 1000px) and (max-height: 500px) {
+    .minimal-workspace { --board-size: min(640px, calc(100vw - 24px)); }
+  }
+  @media (min-width: 640px) and (max-width: 1000px) and (max-height: 500px) {
+    .minimal-workspace { --board-size: min(440px, calc(100vh - 140px - env(safe-area-inset-top) - env(safe-area-inset-bottom)), calc(50vw - 36px)); }
+  }
 }

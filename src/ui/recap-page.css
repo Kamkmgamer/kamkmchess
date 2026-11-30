@@ -31,3 +31,9 @@
   .recap-stage { width: min(100%, 360px); margin-inline: auto; }
   .recap-controls { max-width: 432px; width: 100%; margin-inline: auto; }
 }
+/* On a phone on its side the 9:16 preview is sized to the screen height beside its controls. */
+@media (min-width: 560px) and (max-width: 1000px) and (max-height: 500px) {
+  .recap-layout { grid-template-columns: auto minmax(240px, 1fr); gap: 24px; }
+  .recap-stage { width: max(120px, calc((100vh - 120px) * 9 / 16)); width: max(120px, calc((100dvh - 120px) * 9 / 16)); margin-inline: 0; }
+  .recap-controls { max-width: none; }
+}
