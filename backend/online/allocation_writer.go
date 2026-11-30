@@ -216,6 +216,11 @@ func (s *Service) createMatchInTx(ctx context.Context, tx pgx.Tx, cmd Command, s
 		match.MatchID, match.SchemaVersion, match.Variant, match.StartingFEN, match.PositionFEN, match.TimeControl.StartingTimeMs, match.TimeControl.IncrementMs, match.Version, match.ControlEpoch, mustHashBytes(RulesInputHash(BuildRulesInput(match, match.Moves, ""))), match.RulesPolicyVersion, string(match.Status), decision, decision); err != nil {
 		return CommandResult{}, err
 	}
+	// The imported opening is part of the creation, so it commits or rolls
+	// back with the match.
+	if err = insertMatchImport(ctx, tx, match.MatchID, setup.Import); err != nil {
+		return CommandResult{}, err
+	}
 	for _, seat := range match.Seats {
 		if _, err = tx.Exec(ctx, `INSERT INTO online_seats(match_id,seat,owner_kind,owner_id,public_label,control_kind,model_label,control_epoch,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$9)`,
 			match.MatchID, string(seat.Seat), string(seat.Participant.Kind), seat.Participant.ID, seat.PublicLabel, string(seat.Control.Kind), seat.Control.ModelLabel, seat.ControlEpoch, decision); err != nil {
@@ -379,7 +384,13 @@ func (s *Service) ValidateSetup(ctx context.Context, setup CreateMatchSetup) err
 	seq := s.observationSeq.Add(1)
 	causal, _ := s.causalEpoch(ctx)
 	if err := s.evaluator.ValidateSetup(ctx, BuildRulesInput(match, match.Moves, "")); err != nil {
-		if errors.Is(err, ErrInvalidContract) || errors.Is(err, ErrActionNotAllowed) {
+		if errors.Is(err, ErrActionNotAllowed) {
+			// A finished starting position is a refused setup too. The error
+			// still names the finished position, so a caller can say the game
+			// is already over there instead of calling the position invalid.
+			return fmt.Errorf("%w: %w", ErrInvalidContract, ErrActionNotAllowed)
+		}
+		if errors.Is(err, ErrInvalidContract) {
 			// A refused setup is a contract outcome, not an outage.
 			return ErrInvalidContract
 		}

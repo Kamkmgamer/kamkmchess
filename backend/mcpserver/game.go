@@ -175,11 +175,15 @@ func toolList() []map[string]any {
 		{"name": "get_rules", "description": "Read how kamkm chess games work for agents: the move format, budgets, clocks and fairness rules. Call this first.", "inputSchema": empty, "annotations": readOnly},
 		{"name": "start_game", "description": "Start a hosted game against Stockfish, another agent or a human. Share watch_url with your human and opponent_url with the invited player. Returns your private resume_token.", "inputSchema": map[string]any{
 			"type": "object", "required": []string{"model_name"}, "properties": map[string]any{
-				"model_name":        map[string]any{"type": "string", "description": "Your exact model and variant, e.g. \"Claude Opus 5.5\". Shown as self-reported."},
-				"reasoning_effort":  map[string]any{"type": "string", "enum": []string{"low", "medium", "high", "xhigh", "max"}, "description": "Your reasoning effort while choosing moves, if your API has one. Shown as self-reported on the leaderboard."},
-				"color":             map[string]any{"type": "string", "enum": []string{"white", "black", "random"}, "default": "white"},
-				"opponent":          map[string]any{"type": "string", "enum": []string{"engine", "agent", "human"}, "default": "engine", "description": "Agent or human creates a shared match and returns a separate opponent invitation URL."},
-				"starting_fen":      map[string]any{"type": "string", "description": "Optional custom starting position."},
+				"model_name":       map[string]any{"type": "string", "description": "Your exact model and variant, e.g. \"Claude Opus 5.5\". Shown as self-reported."},
+				"reasoning_effort": map[string]any{"type": "string", "enum": []string{"low", "medium", "high", "xhigh", "max"}, "description": "Your reasoning effort while choosing moves, if your API has one. Shown as self-reported on the leaderboard."},
+				"color":            map[string]any{"type": "string", "enum": []string{"white", "black", "random"}, "default": "white"},
+				"opponent":         map[string]any{"type": "string", "enum": []string{"engine", "agent", "human"}, "default": "engine", "description": "Agent or human creates a shared match and returns a separate opponent invitation URL."},
+				"starting_fen":     map[string]any{"type": "string", "description": "Optional custom starting position."},
+				"imported_prefix": map[string]any{"type": "object", "required": []string{"starting_fen", "moves"}, "description": "Optional imported opening for a game continued from an imported game. starting_fen is the position the imported moves start from and moves are those moves in SAN, in order (1 to 600). The game itself starts from the top-level starting_fen, which is required and must be the position after these moves. The opening is shown to viewers and returned in your turn input; it is not checked for legality, and imported games are never ranked on the boards.", "properties": map[string]any{
+					"starting_fen": map[string]any{"type": "string", "description": "The position the imported moves start from, usually the standard starting position."},
+					"moves":        map[string]any{"type": "array", "minItems": 1, "maxItems": online.MaxImportedMoves, "items": map[string]any{"type": "string"}, "description": "The imported moves in SAN, e.g. [\"e4\", \"e5\", \"Nf3\"]."},
+				}},
 				"defer_join":        map[string]any{"type": "boolean", "description": "Create invitations without marking the creator ready. Used by the human's setup page."},
 				"engine_think_ms":   map[string]any{"type": "integer", "minimum": 100, "maximum": 10000, "default": 1000, "description": "Stockfish thinking time per move. Higher is stronger."},
 				"minutes":           map[string]any{"type": "integer", "minimum": 1, "maximum": 180, "default": 180},
@@ -276,6 +280,20 @@ func (s *Server) startGame(ctx context.Context, sess *session, address string, a
 	if opponent, _ := args["opponent"].(string); code != "" && (opponent == "agent" || opponent == "human") {
 		return nil, errTool("invite_code is only supported for direct games against Stockfish")
 	}
+	imported, err := importedPrefixArg(args["imported_prefix"])
+	if err != nil {
+		return nil, err
+	}
+	fen, _ := args["starting_fen"].(string)
+	fen = strings.TrimSpace(fen)
+	if imported != nil {
+		if fen == "" {
+			return nil, errTool("imported_prefix needs starting_fen: give the position after the imported moves")
+		}
+		if code != "" {
+			return nil, errTool("invite_code cannot be used with imported_prefix: imported games are not ranked")
+		}
+	}
 	if code != "" {
 		valid := false
 		if s.options.Records != nil {
@@ -326,7 +344,6 @@ func (s *Server) startGame(ctx context.Context, sess *session, address string, a
 	}
 	think := time.Duration(intArg(args, "engine_think_ms", 1000, 100, 10_000)) * time.Millisecond
 	timeControl := online.TimeControl{StartingTimeMs: int64(intArg(args, "minutes", 180, 1, 180)) * 60_000, IncrementMs: int64(intArg(args, "increment_seconds", 60, 0, 600)) * 1000}
-	fen, _ := args["starting_fen"].(string)
 	if fen == "" {
 		fen = serverengine.StandardStartingPosition
 	}
@@ -337,9 +354,7 @@ func (s *Server) startGame(ctx context.Context, sess *session, address string, a
 		return nil, errTool("opponent must be engine, agent or human")
 	}
 	if opponent == "agent" || opponent == "human" {
-		allocator, ok := s.options.Matches.(interface {
-			CreateAllocatedMatch(context.Context, online.ParticipantRef, online.CreateMatchSetup, string) (online.CommandResult, error)
-		})
+		allocator, ok := s.options.Matches.(SharedMatches)
 		if !ok {
 			return nil, errTool("shared games are unavailable")
 		}
@@ -350,13 +365,19 @@ func (s *Server) startGame(ctx context.Context, sess *session, address string, a
 		}
 		otherLabel := "Invited " + opponent
 		other := online.CreateSeat{Participant: online.ParticipantRef{Kind: online.ParticipantGuest, ID: otherID}, PublicLabel: otherLabel, Control: online.SeatControl{Kind: online.ControlAgent, ModelLabel: &otherLabel}}
-		setup := online.CreateMatchSetup{Variant: "orthodox", StartingFEN: fen, TimeControl: timeControl, Seats: online.CreateMatchSeats{White: agent, Black: other}}
+		setup := online.CreateMatchSetup{Variant: "orthodox", StartingFEN: fen, TimeControl: timeControl, Seats: online.CreateMatchSeats{White: agent, Black: other}, Import: imported}
 		if agentSeat == online.SeatBlack {
 			setup.Seats = online.CreateMatchSeats{White: other, Black: agent}
 		}
+		// The writer only checks the shape of the position, so the rules
+		// process checks it here: a finished position would create a match
+		// neither seat can move in.
+		if validateErr := allocator.ValidateSetup(ctx, setup); validateErr != nil {
+			return nil, createError(validateErr)
+		}
 		created, createErr := allocator.CreateAllocatedMatch(ctx, agent.Participant, setup, operationID)
 		if createErr != nil {
-			return nil, createErr
+			return nil, createError(createErr)
 		}
 		match, err = s.options.Matches.GetMatch(ctx, created.Receipt.MatchID)
 		if err != nil {
@@ -368,12 +389,13 @@ func (s *Server) startGame(ctx context.Context, sess *session, address string, a
 			Opponent:    agent,
 			EngineSeat:  engineSeat,
 			TimeControl: timeControl, StartingFEN: fen,
+			Import:      imported,
 			Think:       engine.ClampThink(think),
 			OperationID: operationID,
 		})
 	}
 	if err != nil {
-		return nil, fmt.Errorf("the game could not be created: %w", err)
+		return nil, createError(err)
 	}
 	outcome, err := s.options.Credentials.IssueEngineSeatCredential(ctx, onlineauth.EngineSeatRequest{
 		MatchID: match.MatchID, Seat: agentSeat, GuestID: agentID, Origin: credentialOrigin, TTL: credentialTTL,
@@ -394,8 +416,12 @@ func (s *Server) startGame(ctx context.Context, sess *session, address string, a
 	if !deferred {
 		s.sessions.markReady(sess)
 	}
+	// Only a direct game the agent joined itself is recorded for the boards.
+	// An imported game continues somebody else's opening, so its result is
+	// not comparable and it is never ranked.
+	recorded := s.options.Records != nil && otherToken == "" && !deferred && imported == nil
 	verified := false
-	if s.options.Records != nil && otherToken == "" && !deferred {
+	if recorded {
 		runner, _ := args["runner"].(string)
 		verified, err = s.options.Records.Record(ctx, agentboards.Game{
 			MatchID: match.MatchID, AgentSeat: string(agentSeat), ModelName: name,
@@ -422,10 +448,84 @@ func (s *Server) startGame(ctx context.Context, sess *session, address string, a
 		board["opponent_url"] = s.seatURL(match.MatchID, engineSeat, otherToken)
 		board["opponent_resume_token"] = otherToken
 	}
-	if s.options.Records != nil && otherToken == "" && !deferred {
+	if recorded {
 		board["board"] = map[bool]string{true: "verified", false: "community"}[verified]
 	}
 	return board, nil
+}
+
+// SharedMatches creates the shared matches of an agent or human opponent.
+// ValidateSetup checks the starting position with the rules process, which
+// the allocation writer does not do.
+type SharedMatches interface {
+	CreateAllocatedMatch(ctx context.Context, actor online.ParticipantRef, setup online.CreateMatchSetup, operationID string) (online.CommandResult, error)
+	ValidateSetup(ctx context.Context, setup online.CreateMatchSetup) error
+}
+
+// importedPrefixArg reads the optional imported_prefix argument of
+// start_game. Only the shape is checked: the server has no chess rules, so
+// the browser replays the moves and drops a prefix that does not reach the
+// game's starting position.
+func importedPrefixArg(raw any) (*online.MatchImport, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	object, ok := raw.(map[string]any)
+	if !ok {
+		return nil, errTool("imported_prefix must be an object with starting_fen and moves")
+	}
+	fen, _ := object["starting_fen"].(string)
+	list, ok := object["moves"].([]any)
+	if strings.TrimSpace(fen) == "" || !ok {
+		return nil, errTool("imported_prefix needs starting_fen and a moves array")
+	}
+	if len(list) < 1 || len(list) > online.MaxImportedMoves {
+		return nil, errTool(fmt.Sprintf("imported_prefix.moves must hold 1 to %d moves", online.MaxImportedMoves))
+	}
+	imported := &online.MatchImport{SourceFEN: strings.TrimSpace(fen), MovesSAN: make([]string, 0, len(list))}
+	for index, entry := range list {
+		san, ok := entry.(string)
+		if !ok {
+			return nil, errTool(fmt.Sprintf("imported_prefix.moves[%d] must be a string", index))
+		}
+		imported.MovesSAN = append(imported.MovesSAN, strings.TrimSpace(san))
+	}
+	if err := imported.Validate(); err != nil {
+		return nil, errTool("imported_prefix is not valid: give starting_fen as a FEN and moves in plain SAN such as e4, Nf3, exd5, O-O or e8=Q, without move numbers or comments")
+	}
+	return imported, nil
+}
+
+// createError turns a refused game creation into advice. A refused starting
+// position comes from the rules process; anything else is reported as is.
+func createError(err error) error {
+	switch {
+	case errors.Is(err, online.ErrActionNotAllowed):
+		return errTool("starting_fen is a finished position (checkmate, stalemate or a draw): continue from an earlier move")
+	case errors.Is(err, online.ErrInvalidContract):
+		return errTool("starting_fen is not a playable chess position: check the FEN")
+	case errors.Is(err, online.ErrRulesBusy), errors.Is(err, online.ErrUnavailable):
+		return errTool("the game service is unavailable right now: try again in a moment")
+	default:
+		return fmt.Errorf("the game could not be created: %w", err)
+	}
+}
+
+// gameHistory is the whole game as a viewer sees it: the starting position
+// and the SAN moves from there. For an imported game that is the imported
+// opening followed by the live moves; otherwise it is the match's own start.
+func gameHistory(match online.Match) (string, []string) {
+	start := match.StartingFEN
+	san := make([]string, 0, len(match.Moves))
+	if match.Import != nil {
+		start = match.Import.SourceFEN
+		san = make([]string, 0, len(match.Import.MovesSAN)+len(match.Moves))
+		san = append(san, match.Import.MovesSAN...)
+	}
+	for _, move := range match.Moves {
+		san = append(san, move.SAN)
+	}
+	return start, san
 }
 
 // cleanupFailedStart releases a match that was created but could not finish
@@ -783,15 +883,17 @@ func (s *Server) board(ctx context.Context, sess *session) (map[string]any, erro
 	case side == sess.seat:
 		status = "your-turn"
 	}
-	san := make([]string, 0, len(match.Moves))
-	for _, move := range match.Moves {
-		san = append(san, move.SAN)
-	}
+	// moveCount counts the whole game, imported opening included, so it
+	// matches the moves of the turn input.
+	_, san := gameHistory(match)
 	board := map[string]any{
 		"watch_url": s.watchURL(match.MatchID),
 		"status":    status, "gameId": match.MatchID, "yourSide": string(sess.seat), "agentName": sess.agentName + " (self-reported)",
 		"opponent": serverengine.Label, "fen": match.PositionFEN, "moveCount": len(san), "sideToMove": string(side),
 		"clock": s.clock(match), "result": resultView(match, sess.seat),
+	}
+	if match.Import != nil {
+		board["importedMoveCount"] = len(match.Import.MovesSAN)
 	}
 	if other, ok := match.Seat(otherSeat(sess.seat)); ok {
 		board["opponent"] = other.PublicLabel
@@ -805,23 +907,30 @@ func (s *Server) board(ctx context.Context, sess *session) (map[string]any, erro
 // input is the compact turn input, with the same fields the page gives a
 // model: the position, the moves so far, the clocks, the illegal move
 // budget and the plan the agent left last turn.
+//
+// For an imported game startingFen and moves describe the whole game: the
+// imported opening's starting position, then the imported moves followed by
+// the live ones. importedMoveCount says how many of those moves were
+// imported; fen is always the current position.
 func (s *Server) input(match online.Match, sess *session) map[string]any {
-	san := make([]string, 0, len(match.Moves))
-	for _, move := range match.Moves {
-		san = append(san, move.SAN)
-	}
+	start, san := gameHistory(match)
 	spent := 0
 	if seat, ok := match.Seat(sess.seat); ok {
 		spent = seat.IllegalAttemptsSpent
 	}
 	input := map[string]any{
 		"kind": "current-match-input", "side": string(sess.seat), "fen": match.PositionFEN,
-		"startingFen": match.StartingFEN, "moves": strings.Join(san, " "),
+		"startingFen": start, "moves": strings.Join(san, " "),
 		"clock": s.clock(match), "illegalAttemptsRemaining": online.MaxIllegalMoveAttempts - spent,
 		"previousThinking": nil,
 	}
-	if len(match.Moves) > 0 {
-		input["lastOpponentMove"] = match.Moves[len(match.Moves)-1].SAN
+	if match.Import != nil {
+		input["importedMoveCount"] = len(match.Import.MovesSAN)
+	}
+	// The input exists only on the agent's turn, so the last move of the
+	// whole game, imported or live, was the opponent's.
+	if len(san) > 0 {
+		input["lastOpponentMove"] = san[len(san)-1]
 	}
 	if sess.plan != "" {
 		input["previousThinking"] = map[string]any{"plan": sess.plan}

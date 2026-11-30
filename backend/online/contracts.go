@@ -331,6 +331,43 @@ type Match struct {
 	CreatedAt          time.Time   `json:"createdAt"`
 	UpdatedAt          time.Time   `json:"updatedAt"`
 	CompletedAt        *time.Time  `json:"completedAt"`
+	// Import is the imported opening that led to StartingFEN, when the match
+	// continues an imported game. It is metadata for viewers and agents only:
+	// rules input, clocks and takebacks never read it.
+	Import *MatchImport `json:"import,omitempty"`
+}
+
+// MaxImportedMoves bounds the imported opening of one match.
+const MaxImportedMoves = 600
+
+// MatchImport is the imported opening of a match: the position the imported
+// moves start from and those moves in SAN, in order.
+//
+// Go has no chess rules, so only the shape is checked. The moves are not
+// proven to be legal or to reach the match's starting position; a reader
+// replays them and drops a prefix that does not.
+type MatchImport struct {
+	SourceFEN string   `json:"sourceFen"`
+	MovesSAN  []string `json:"movesSan"`
+}
+
+// Validate checks the shape of an imported opening.
+func (i MatchImport) Validate() error {
+	if !fenShape(i.SourceFEN) {
+		return fmt.Errorf("%w: imported source fen", ErrInvalidContract)
+	}
+	if _, ok := fenSideToMove(i.SourceFEN); !ok {
+		return fmt.Errorf("%w: imported source fen side to move", ErrInvalidContract)
+	}
+	if len(i.MovesSAN) < 1 || len(i.MovesSAN) > MaxImportedMoves {
+		return fmt.Errorf("%w: imported moves must hold 1 to %d moves", ErrInvalidContract, MaxImportedMoves)
+	}
+	for index, san := range i.MovesSAN {
+		if !strictSANPattern.MatchString(san) {
+			return fmt.Errorf("%w: imported move %d is not SAN", ErrInvalidContract, index+1)
+		}
+	}
+	return nil
 }
 
 func (m Match) Seat(seat Seat) (MatchSeat, bool) {
@@ -396,6 +433,9 @@ type CreateMatchSetup struct {
 	StartingFEN string           `json:"startingFen"`
 	TimeControl TimeControl      `json:"timeControl"`
 	Seats       CreateMatchSeats `json:"seats"`
+	// Import is the optional imported opening that led to StartingFEN. It is
+	// stored with the match and never changes how the match is played.
+	Import *MatchImport `json:"import,omitempty"`
 }
 
 type SubmitMoveAction struct {
@@ -742,6 +782,11 @@ func (s CreateMatchSetup) Validate() error {
 	}
 	if s.Seats.White.Participant == s.Seats.Black.Participant {
 		return fmt.Errorf("%w: both seats belong to the same participant", ErrInvalidContract)
+	}
+	if s.Import != nil {
+		if err := s.Import.Validate(); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -1215,6 +1260,10 @@ type DeletionMarker struct {
 var (
 	idPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$`)
 	uciPattern = regexp.MustCompile(`^[a-h][1-8][a-h][1-8][qrbn]?$`)
+	// strictSANPattern is one move in standard algebraic notation, without
+	// annotations. Migration 0030 checks the stored moves with the same
+	// expression.
+	strictSANPattern = regexp.MustCompile(`^(O-O(-O)?|[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h](x[a-h])?[1-8](=[QRBN])?)[+#]?$`)
 )
 
 func fenShape(fen string) bool {

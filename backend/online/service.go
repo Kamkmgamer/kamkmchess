@@ -271,6 +271,9 @@ func (s *Service) createMatch(ctx context.Context, actor ParticipantRef, cmd Com
 		}
 		return CommandResult{}, err
 	}
+	if err = insertMatchImport(ctx, tx, match.MatchID, setup.Import); err != nil {
+		return CommandResult{}, err
+	}
 	for _, seat := range match.Seats {
 		if _, err = tx.Exec(ctx, `INSERT INTO online_seats(match_id,seat,owner_kind,owner_id,public_label,control_kind,model_label,control_epoch,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$9)`,
 			match.MatchID, string(seat.Seat), string(seat.Participant.Kind), seat.Participant.ID, seat.PublicLabel, string(seat.Control.Kind), seat.Control.ModelLabel, seat.ControlEpoch, decision); err != nil {
@@ -1696,6 +1699,9 @@ func loadMatchWithLock(ctx context.Context, q queryer, matchID, lockClause strin
 		return Match{}, err
 	}
 	if match.Offers, err = loadOffers(ctx, q, matchID); err != nil {
+		return Match{}, err
+	}
+	if match.Import, err = loadMatchImport(ctx, q, matchID); err != nil {
 		return Match{}, err
 	}
 	return match, nil

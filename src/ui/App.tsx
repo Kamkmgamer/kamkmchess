@@ -47,6 +47,7 @@ const ONLINE_AGENT_PUBLIC_LABEL = 'My agent';
 import { useBoardHistory } from './use-board-history.js';
 import type { ControllerSnapshotV1 } from '../controller/index.js';
 import type { GameResultDeclarationV1, ModelSelection } from '../controller/index.js';
+import { importedMoveCount } from '../controller/index.js';
 import { legalMoves } from '../rules/index.js';
 import type { CoordinateMove, Promotion } from '../rules/index.js';
 import { checkedColor, isLocalBoardInputDisabled, parseCoordinateMove, startClassifiedLocalGame, submitBoardMove } from './board-input.js';
@@ -65,7 +66,9 @@ import { BROWSER_ENGINES, stopBrowserEngines, stopUnusedBrowserEngines } from '.
 import { engineSettings } from '../engines/local.js';
 import { Icon, IconButton } from './Icon.js';
 import { GameResultCard } from './GameResultCard.js';
-import { captureReplay } from '../review/replay.js';
+import { buildReplay, captureReplay } from '../review/replay.js';
+import type { ImportedGame } from '../import/pgn.js';
+import type { ImportSession } from './ImportGamePage.js';
 import type { RecapInput } from './RecapPage.js';
 import { describeResult } from './game-result.js';
 import type { ResultTone } from './game-result.js';
@@ -93,7 +96,8 @@ import { readSidebarPreferences } from '../navigation/sidebar-preferences.js';
 import { NewGameSetup } from './NewGameSetup.js';
 const RecapPage = lazy(() => import('./RecapPage.js'));
 const GameReviewPage = lazy(() => import('./GameReviewPage.js'));
-import type { NewGameDraft, StartedSidebarGame } from './NewGameSetup.js';
+const ImportGamePage = lazy(() => import('./ImportGamePage.js'));
+import type { NewGameDraft, SetupImport, StartedSidebarGame } from './NewGameSetup.js';
 import { resultDeclarationAvailability, resultDeclarationCopy } from './result-declaration.js';
 import type { ResultDeclarationChoice } from './result-declaration.js';
 
@@ -193,6 +197,10 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
   const [setupStartingFen, setSetupStartingFen] = useState<string | undefined>();
   const [setupFocus, setSetupFocus] = useState<'opponent' | 'time' | 'position' | null>(null);
   const [setupDraft, setSetupDraft] = useState<NewGameDraft | undefined>();
+  const [setupImport, setSetupImport] = useState<SetupImport | undefined>();
+  // The import screen keeps its game while a video or review of it is open.
+  const [importOpen, setImportOpen] = useState(false);
+  const [importSession, setImportSession] = useState<ImportSession | null>(null);
   const [tool, setTool] = useState<'settings' | 'position' | 'archive' | 'move' | 'agents' | null>(null);
   const [recap, setRecap] = useState<RecapInput | null>(null);
   const [recapError, setRecapError] = useState<string | null>(null);
@@ -535,7 +543,7 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
       }
     }
   }
-  const history = useBoardHistory(snapshot, !setupOpen && !promotion && !recoveryOpen && !tool && !recap && resultPrompt === null);
+  const history = useBoardHistory(snapshot, !setupOpen && !promotion && !recoveryOpen && !tool && !recap && !importOpen && resultPrompt === null);
   // The trays follow the reviewed ply, so stepping back also steps the captures back.
   const captures = useMemo(() => capturedSummary(
     snapshot.checkpoint.rules.startingFen,
@@ -847,12 +855,14 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
     } finally { setWorking(false); }
   }, [refresh, session.controller]);
 
-  const openSetup = (fen?: string, focus: 'opponent' | 'time' | 'position' | null = null) => {
+  const openSetup = (fen?: string, focus: 'opponent' | 'time' | 'position' | null = null, imported?: SetupImport) => {
     setRecap(null);
     // A closing popup can still be mounted when another setup request arrives.
     setSetupRequest(request => request + 1);
-    setSetupStartingFen(fen);
-    setSetupFocus(fen ? 'position' : focus);
+    setSetupStartingFen(imported ? undefined : fen);
+    setSetupImport(imported);
+    setSetupFocus(fen && !imported ? 'position' : focus);
+    setImportOpen(false);
     setTool(null);
     setRecoveryOpen(false);
     setSetupOpen(true);
@@ -1217,8 +1227,18 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
     ...(generationJournal?.retainedMessages.map(message => `${message.role}: ${message.content}`) ?? []),
     ...(generationJournal?.discardedMessages.map(message => `Undone ${message.role}: ${message.content}`) ?? []),
   ].join('\n\n');
-  const openTool = (next: typeof tool) => { setRecap(null); setTool(next); setFeedback(''); setCoordinateError(''); };
-  const focusPage = tool !== null || recoveryOpen || recap !== null;
+  const openTool = (next: typeof tool) => { setRecap(null); setImportOpen(false); setTool(next); setFeedback(''); setCoordinateError(''); };
+  const openImport = () => { setRecap(null); setTool(null); setRecoveryOpen(false); setSetupOpen(false); if (onlineVisible) closeOnline(); setImportOpen(true); };
+  /** Opens the video or review of an imported game straight from its record. */
+  const openImportedRecap = (game: ImportedGame, initialView: 'review' | 'video') => {
+    try {
+      const replay = buildReplay({ gameId: game.id, scope: 'import', lineId: 'main', startingFen: game.startingFen,
+        moves: game.moves.map(move => move.uci), players: game.players, result: game.result });
+      stopBrowserEngines(); setRecapError(null);
+      setRecap({ replay, boardStyle, pieceStyle, orientation, initialView });
+    } catch (error) { setRecapError(conciseError(error)); }
+  };
+  const focusPage = tool !== null || recoveryOpen || recap !== null || importOpen;
   const makeRecap = (initialView: 'review' | 'video') => {
     try {
       const recapLabel = (side: 'white' | 'black') => {
@@ -1226,7 +1246,8 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
         const label = playerLabel(side);
         return isEngineSelection(player) || hostedGame?.playerControl(side) === 'engine' ? `${label} (engine)` : player.kind === 'model' && !hostedGame ? `${label} (agent)` : label;
       };
-      const replay = captureReplay(snapshot.checkpoint, { white: recapLabel('white'), black: recapLabel('black') });
+      // A video can be made at any point; an unfinished game ends on its current position.
+      const replay = captureReplay(snapshot.checkpoint, { white: recapLabel('white'), black: recapLabel('black') }, { allowUnfinished: true });
       stopBrowserEngines(); setRecapError(null);
       setRecap({ replay, boardStyle, pieceStyle, orientation, initialView });
     } catch (error) { setRecapError(conciseError(error)); }
@@ -1293,14 +1314,16 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
   return <>
     <RightGameSidebar open={setupOpen} onOpenChange={setSetupOpen} showReopenButton={false}>
       {close => <>
-        <NewGameSetup key={setupRequest} composition={composition} draft={setupDraft} startingFen={setupStartingFen} focus={setupFocus} onStarted={game => { acceptSidebarGame(game); close(); }} />
+        <NewGameSetup key={setupRequest} composition={composition} draft={setupDraft} startingFen={setupStartingFen} imported={setupImport} focus={setupFocus} onStarted={game => { acceptSidebarGame(game); close(); }} />
         <button className="button quiet game-options-tools" type="button" onClick={() => { close(); openTool('settings'); }}>Settings</button>
       </>}
     </RightGameSidebar>
     <LeftGameRail tool={tool} recoveryOpen={recoveryOpen} onlineOpen={onlineVisible && Boolean(online)}
       showConversation={(['white', 'black'] as const).some(side => snapshot.checkpoint.selections.players[side].kind === 'model')}
       onNewGame={() => openSetup()}
-      onBoard={() => { setRecap(null); setTool(null); setRecoveryOpen(false); if (onlineVisible) closeOnline(); }}
+      importOpen={importOpen}
+      onBoard={() => { setRecap(null); setTool(null); setImportOpen(false); setRecoveryOpen(false); if (onlineVisible) closeOnline(); }}
+      onImport={openImport}
       onTool={next => next === 'agents' ? openAgents() : openTool(next)}
       onDownload={downloadArchive}
       onAccount={onOpenAccount}
@@ -1310,6 +1333,13 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
       onAgents={online ? openAgents : undefined}
       menuOpen={menuOpen} onMenuOpenChange={setMenuOpen} />
     <main className="workspace minimal-workspace" id="main">
+    {importOpen && !recap && <Suspense fallback={<p role="status">Loading…</p>}>
+      <ImportGamePage session={importSession} orientation={orientation} onSession={setImportSession}
+        onContinue={(game, ply) => openSetup(undefined, null, { game, ply })}
+        onVideo={game => openImportedRecap(game, 'video')} onReview={game => openImportedRecap(game, 'review')}
+        onClose={() => setImportOpen(false)} />
+      {recapError && <p role="alert">{recapError}</p>}
+    </Suspense>}
     {recap && <Suspense fallback={<p role="status">Loading game?</p>}>{recap.initialView === 'review'
       ? <GameReviewPage input={recap} onClose={() => { setRecap(null); requestAnimationFrame(() => resultStatus.current?.focus()); }} />
       : <RecapPage key={`${recap.replay.gameId}/${recap.replay.lineId}`} input={recap} onClose={() => { setRecap(null); requestAnimationFrame(() => resultStatus.current?.focus()); }} />}</Suspense>}
@@ -1442,8 +1472,9 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
         </nav>}
         <nav hidden={setupOpen} className="board-tools" aria-label="Board tools"><IconButton icon="flip" label="Flip board" onClick={() => setOrientation(side => side === 'white' ? 'black' : 'white')} />
           <ScreenshotButton target={boardPanel} />
-          <IconButton icon="undo" label="Undo" onClick={() => void undo()} disabled={working || snapshot.readiness !== 'ready' || !snapshot.checkpoint.rules.moves.length || snapshot.checkpoint.result.kind !== 'unresolved'} />
+          <IconButton icon="undo" label="Undo" onClick={() => void undo()} disabled={working || snapshot.readiness !== 'ready' || snapshot.checkpoint.rules.moves.length <= importedMoveCount(snapshot.checkpoint) || snapshot.checkpoint.result.kind !== 'unresolved'} />
           <IconButton icon="code" label="Type a move" disabled={disabled} onClick={() => openTool('move')} />
+          {!finalResult && snapshot.checkpoint.rules.moves.length > 0 && <IconButton icon="film" label="Make video" onClick={() => makeRecap('video')} />}
           {resultActions.resigningSide !== null && <>
             <IconButton icon="draw" label="Agree a draw" disabled={resultDisabled} onClick={event => {
               resultTrigger.current = event.currentTarget;

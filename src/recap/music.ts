@@ -1,3 +1,4 @@
+import { finalWinner } from './timeline.js';
 import type { RecapTimeline } from './timeline.js';
 
 export type MusicVoice = 'pad' | 'pluck' | 'bass' | 'stab' | 'kick' | 'snare' | 'hat' | 'crash' | 'riser' | 'tock' | 'dive';
@@ -91,7 +92,9 @@ export function musicScore(timeline: RecapTimeline): readonly MusicNote[] {
   add('crash', ending.start, 2.8, 0, 0.18);
   add('kick', ending.start, 0.9, 0, 0.6);
   const close = ending.start + beat * 8;
-  const final = timeline.review.replay.result.winner === 'draw' ? [57, 60, 64, 69] : [60, 64, 67, 72];
+  // A decided game resolves; a draw or a recap that stops mid-game stays open.
+  const winner = finalWinner(timeline.review);
+  const final = winner === null ? [60, 67, 72] : winner === 'draw' ? [57, 60, 64, 69] : [60, 64, 67, 72];
   final.forEach((note, index) => {
     add('pluck', close + index * beat / 2, beat * 3, midi(note + 12), 0.05, (index - 1.5) * 0.3);
     add('stab', close, beat * 6, midi(note), 0.035);

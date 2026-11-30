@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { reviewedGame } from '../../tests/support/recap.js';
 import { musicScore } from './music.js';
-import { planRecap, resultCaption, sceneAt } from './timeline.js';
+import { planRecap, resultCaption, resultText, sceneAt } from './timeline.js';
 
 describe('recap composition', () => {
   it('keeps a full replay legal and gives the saved result the final scene', () => {
@@ -28,6 +28,29 @@ describe('recap composition', () => {
     expect(moves.some(scene => scene.jump)).toBe(true);
     expect(moves.at(-1)!.move!.ply).toBe(review.moves.length);
     expect(moves.map(scene => scene.move!.ply)).toEqual([...moves.map(scene => scene.move!.ply)].sort((a, b) => a - b));
+  });
+  it('films only the chosen range and ends a partial range without the result', () => {
+    const review = reviewedGame(['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6']);
+    const timeline = planRecap(review, 'replay', { from: 2, to: 4 });
+    expect(timeline.range).toEqual({ from: 2, to: 4 });
+    expect(timeline.scenes.filter(scene => scene.kind === 'move').map(scene => scene.move!.label)).toEqual(['2.Nf3', '2...Nc6', '3.Bb5']);
+    expect(timeline.scenes[0]).toMatchObject({ kind: 'intro', fen: review.moves[2]!.fenBefore, caption: 'From 2.Nf3' });
+    expect(timeline.scenes.filter(scene => scene.kind === 'move').some(scene => scene.jump)).toBe(false);
+    expect(timeline.scenes.at(-1)).toMatchObject({ kind: 'ending', caption: 'After 3.Bb5', fen: review.moves[4]!.fenAfter });
+    // A range reaching the last move shows the stored result again.
+    expect(planRecap(review, 'replay', { from: 3, to: 5 }).scenes.at(-1)!.caption).toBe('Black wins by resignation');
+    // Requests outside the reviewed moves are clamped instead of failing.
+    expect(planRecap(review, 'replay', { from: 9, to: 40 }).range).toEqual({ from: 5, to: 5 });
+  });
+  it('describes unfinished games and results without a stated cause', () => {
+    const review = reviewedGame(['d4', 'd5']);
+    const unfinished = { ...review, replay: { ...review.replay, result: { kind: 'unfinished' as const } } };
+    expect(resultText(unfinished.replay.result)).toBe('Game in progress');
+    expect(resultCaption(unfinished)).toBe('After 1...d5');
+    expect(planRecap(unfinished).scenes.at(-1)!.caption).toBe('After 1...d5');
+    const unknown = { ...review, replay: { ...review.replay, result: { kind: 'final' as const, winner: 'white' as const, reason: 'unknown' as const } } };
+    expect(resultCaption(unknown)).toBe('White wins');
+    expect(planRecap(unknown).scenes.at(-1)!.caption).toBe('White wins');
   });
   it('lands every move on a beat and gives a decisive move a breath before it and time after it', () => {
     const review = reviewedGame();

@@ -57,6 +57,10 @@ type Matches interface {
 	AcquireRunnerLease(ctx context.Context, actor online.ParticipantRef, req online.RunnerLeaseRequest) (online.RunnerLease, error)
 	Execute(ctx context.Context, actor online.ParticipantRef, cmd online.Command) (online.CommandResult, error)
 	CreateAllocatedMatch(ctx context.Context, actor online.ParticipantRef, setup online.CreateMatchSetup, operationID string) (online.CommandResult, error)
+	// ValidateSetup checks the starting position with the rules process. The
+	// allocation writer only checks its shape, so a finished position would
+	// otherwise create a match nobody can play.
+	ValidateSetup(ctx context.Context, setup online.CreateMatchSetup) error
 }
 
 // Credentials issues the seat credential of an engine seat.
@@ -199,6 +203,9 @@ type MatchRequest struct {
 	Think       time.Duration
 	// StartingFEN defaults to the standard position.
 	StartingFEN string
+	// Import is the optional imported opening that led to StartingFEN. It is
+	// stored with the match and does not change how the match is played.
+	Import      *online.MatchImport
 	OperationID string
 }
 
@@ -219,11 +226,17 @@ func (s *Service) CreateMatch(ctx context.Context, request MatchRequest) (online
 	if fen == "" {
 		fen = StandardStartingPosition
 	}
-	setup := online.CreateMatchSetup{Variant: "orthodox", StartingFEN: fen, TimeControl: request.TimeControl}
+	setup := online.CreateMatchSetup{Variant: "orthodox", StartingFEN: fen, TimeControl: request.TimeControl, Import: request.Import}
 	if request.EngineSeat == online.SeatWhite {
 		setup.Seats = online.CreateMatchSeats{White: engineSeat, Black: request.Opponent}
 	} else {
 		setup.Seats = online.CreateMatchSeats{White: request.Opponent, Black: engineSeat}
+	}
+	// The rules process must accept the position before the match exists: an
+	// invalid or already finished position would leave a match no seat can
+	// move in.
+	if err = s.options.Matches.ValidateSetup(ctx, setup); err != nil {
+		return online.Match{}, err
 	}
 	result, err := s.options.Matches.CreateAllocatedMatch(ctx, request.Actor, setup, request.OperationID)
 	if err != nil {

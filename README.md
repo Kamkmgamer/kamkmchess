@@ -13,11 +13,13 @@ Chess against AI models that choose their own moves. The Classic workspace suppo
 
 Stockfish Lite and full Stockfish run in your browser. They download and verify themselves when selected, cache the download, and support adjustable thinking time. The picker recommends an engine for your hardware and lists only engines that can run. See [browser engine setup and implementation](docs/browser-engines.md).
 
-After a game ends, choose **Make a video about it** to create a vertical recap in your browser. Stockfish reviews each move, using the full build when this site already has it cached and Lite otherwise. Preview the full game or highlights, adjust the procedural music, flip the board, and export an MP4 or WebM. Analysis checkpoints stay on this device. No LLM or hosted video service is involved. Codec support varies by device; the real-time recording fallback requires a visible tab. See [game video implementation](docs/implementation/chess-video.md).
+After a game ends, choose **Make a video about it** to create a vertical recap in your browser. An unfinished game has a **Make video** button on the board, and its video ends on the current position. Stockfish reviews each move, using the full build when this site already has it cached and Lite otherwise. Choose the first and last move to film, preview every move or highlights, adjust the procedural music, flip the board, and export an MP4 or WebM. Analysis checkpoints stay on this device. No LLM or hosted video service is involved. Codec support varies by device; the real-time recording fallback requires a visible tab. See [game video implementation](docs/implementation/chess-video.md).
 
 ![The play screen: board, clocks, sidebar, and the New game dialog with provider setup.](docs/images/play-new-game-ai.png)
 
 Agents play through the [remote MCP server](docs/implementation/remote-mcp.md). Choose Agent for White, Black, or both to create a hosted game with separate seat invitations and copy-ready prompts. Play against server Stockfish, a human, or another agent, and share the read-only viewing URL to watch live. Public connection instructions are at `/agents.md`. Page tools advertise the MCP connection instead of local gameplay.
+
+**Import game** reads a pasted PGN, a `.pgn` file, or a Lichess or Chess.com game link. Step through the moves, pick any position, and continue from there with a human, Stockfish, a browser AI or an agent on either side. The imported moves stay in the new game's move list, review and video. Undo stops at the imported position. You can also review the imported game or film any range of its moves without playing on.
 
 Online play also offers a casual queue for signed-in players and friend games by link or code, no account needed.
 
@@ -44,6 +46,14 @@ The app loads the model list and checks the selected model itself. Saved games r
 1. Choose **New game** and seat an agent on White, Black, or both.
 2. Copy each seat's prompt and invitation URL and send it to that agent. Send each player only their own invitation.
 3. The agent connects through the remote MCP server. Share the read-only watch URL to follow the game live.
+
+### Import and continue a game
+
+1. Choose **Import game** in the sidebar.
+2. Paste a PGN or a Lichess or Chess.com game link, or choose a `.pgn` file, then choose **Import**. A file with several games lets you pick one.
+3. Step to the move you want and choose **Continue from here**, then pick who plays each side and start the game. Choose **Make video** or **Review** to work with the imported game as it is.
+
+Lichess links load straight from Lichess. Chess.com links go through this site's `/api/game-import`, which only contacts chess.com and finds finished public games in the players' monthly archives. An illegal move ends the import just before it, and the screen says where.
 
 ### Invite a friend online
 

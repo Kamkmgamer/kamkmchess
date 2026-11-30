@@ -7,7 +7,7 @@ import type { GameReview, ReviewedMove } from '../review/review.js';
 import { BROWSER_ENGINES } from '../engines/browser.js';
 import { formatEvaluation, whiteEvaluationPercent } from '../engines/uci-score.js';
 import type { EvaluationScore } from '../engines/uci-score.js';
-import { RECAP_BEATS, resultCaption } from '../recap/timeline.js';
+import { finalWinner, RECAP_BEATS, resultCaption } from '../recap/timeline.js';
 import type { RecapScene, RecapTimeline } from '../recap/timeline.js';
 import { BOARD_STYLES } from '../ui/board-style.js';
 import type { BoardStyle } from '../ui/board-style.js';
@@ -105,14 +105,15 @@ const moveNumber = (move: Pick<ReviewedMove, 'label' | 'side'>) => `${move.label
 const gradeOf = (move: ReviewedMove): Grade => move.san.endsWith('#') ? 'checkmate' : move.grade;
 /** The result in the players' own names: "Stockfish wins by checkmate". */
 function winnerLine(review: GameReview): string {
-  const { winner } = review.replay.result;
-  return winner === 'draw' ? resultCaption(review) : resultCaption(review).replace(/^(White|Black)/, review.replay.players[winner]);
+  const winner = finalWinner(review);
+  return winner === null || winner === 'draw' ? resultCaption(review) : resultCaption(review).replace(/^(White|Black)/, review.replay.players[winner]);
 }
 
 /** The thumbnail's line: the move that threw away a level game when there is one, otherwise how the game ended. */
 export function recapHeadline(review: GameReview): string {
-  const { winner, reason } = review.replay.result;
-  if (winner !== 'draw') {
+  const winner = finalWinner(review);
+  const reason = review.replay.result.kind === 'final' ? review.replay.result.reason : null;
+  if (winner === 'white' || winner === 'black') {
     const blunder = review.moves.find(move => move.side !== winner && move.grade === 'blunder');
     if (blunder) {
       const previous = review.moves[blunder.ply - 2];
@@ -170,7 +171,9 @@ function framesFor(timeline: RecapTimeline, assets: RenderAssets): Frames {
     const wanted = scene.key ? 0.6 : move.grade === 'inaccuracy' || move.capture || move.san.includes('+') ? 0.42 : 0.3;
     return scene.jump ? Math.min(wanted, 0.4) : Math.min(wanted, 0.75 * (scene.land - (index ? scenes[index - 1]!.land : 0)));
   });
-  const wp = [50], evals = ['0.0'], accuracy: (number | null)[] = [null], material = [0], captured: (PieceOnSquare | null)[] = [null], check: (string | null)[] = [null];
+  // A recap that starts mid-game opens on the score the move before it left.
+  const opening = timeline.before ? frameEvaluation(timeline.before) : null;
+  const wp = [opening ? whiteEvaluationPercent(opening) : 50], evals = [opening ? formatEvaluation(opening).replace('-', '−') : '0.0'], accuracy: (number | null)[] = [null], material = [0], captured: (PieceOnSquare | null)[] = [null], check: (string | null)[] = [null];
   const startPieces = pieces(review.replay.startingFen);
   const balance = (list: readonly PieceOnSquare[]) => list.reduce((sum, piece) => sum + VALUES[piece.type] * (piece.color === 'w' ? 1 : -1), 0);
   material[0] = balance(startPieces);
@@ -180,7 +183,7 @@ function framesFor(timeline: RecapTimeline, assets: RenderAssets): Frames {
     const before = pieces(move.fenBefore), after = pieces(move.fenAfter);
     const score = frameEvaluation(move);
     wp.push(whiteEvaluationPercent(score));
-    evals.push(move.san.endsWith('#') ? review.replay.result.winner === 'white' ? '1–0' : '0–1' : formatEvaluation(score).replace('-', '−'));
+    evals.push(move.san.endsWith('#') ? move.side === 'white' ? '1–0' : '0–1' : formatEvaluation(score).replace('-', '−'));
     accuracy.push(moveAccuracy(move.loss));
     material.push(balance(after));
     const mover = move.side === 'white' ? 'w' : 'b';
@@ -578,7 +581,7 @@ export function renderFrame(canvas: HTMLCanvasElement, timeline: RecapTimeline, 
     tile(side, PX + 12, y + 8, 36);
     context.fillStyle = TEXT;
     const nameWidth = fitText(context, players[side], PX + 60, y + 25, 330, 19, 650);
-    const won = over && review.replay.result.winner === side;
+    const won = over && finalWinner(review) === side;
     context.fillStyle = won ? GOLD : DIM; font(context, 12, 500);
     context.fillText(`${side === 'white' ? 'White' : 'Black'}${won ? ' · Winner' : ''}`, PX + 60, y + 42);
     // Pieces this side has taken, and its lead in material.
@@ -636,7 +639,8 @@ export function renderFrame(canvas: HTMLCanvasElement, timeline: RecapTimeline, 
       context.fillStyle = TEXT; fitText(context, `· ${note}`, PX + 22 + context.measureText(`${word} `).width, MOVE_Y + 86, PW - 44 - wordWidth, 18, 500);
     } else {
       drawBadge(context, null, PX + 36, MOVE_Y + 38, 19);
-      context.fillStyle = TEXT; font(context, 32, 750); context.fillText('Starting position', PX + 66, MOVE_Y + 50);
+      context.fillStyle = TEXT; font(context, 32, 750);
+      fitText(context, timeline.range.from > 0 && review.moves[0] ? `Before ${review.moves[0].label}` : 'Starting position', PX + 66, MOVE_Y + 50, PW - 88, 32, 750);
       context.fillStyle = DIM; font(context, 18, 500); context.fillText(`${f.whiteFirst ? 'White' : 'Black'} to move`, PX + 22, MOVE_Y + 86);
     }
     context.restore();
@@ -695,7 +699,7 @@ export function renderFrame(canvas: HTMLCanvasElement, timeline: RecapTimeline, 
     context.fillStyle = TEXT; fitText(context, winnerLine(review), PX, 594, PW, 30, 750);
     context.fillStyle = DIM; font(context, 15, 500); context.fillText(`${Math.ceil(total / 2)} moves · ${engine}`, PX, 620);
     for (const side of ['white', 'black'] as const) {
-      const x = side === 'white' ? PX : PX + 328, won = review.replay.result.winner === side;
+      const x = side === 'white' ? PX : PX + 328, won = finalWinner(review) === side;
       roundRect(context, x, 640, 312, 62, 12); context.fillStyle = PANEL; context.fill();
       if (won) { context.strokeStyle = GOLD; context.lineWidth = 2; roundRect(context, x + 1, 641, 310, 60, 11); context.stroke(); }
       tile(side, x + 14, 656, 30);
@@ -728,9 +732,10 @@ export function renderFrame(canvas: HTMLCanvasElement, timeline: RecapTimeline, 
 
   // ---- end card
   if (kEnd > 0.002) {
-    const { winner } = review.replay.result;
+    const winner = finalWinner(review);
     context.save(); context.globalAlpha = kEnd; context.translate(0, 24 * (1 - kEnd)); context.textAlign = 'center';
-    context.fillStyle = TEXT; font(context, 88, 800); context.fillText(winner === 'draw' ? '½–½' : winner === 'white' ? '1–0' : '0–1', W / 2, 700);
+    context.fillStyle = TEXT; font(context, winner === null ? 64 : 88, 800);
+    context.fillText(winner === null ? 'To be continued' : winner === 'draw' ? '½–½' : winner === 'white' ? '1–0' : '0–1', W / 2, 700);
     fitText(context, winnerLine(review), W / 2, 760, PW, 34, 750);
     context.fillStyle = DIM; font(context, 18, 500); context.fillText(`${Math.ceil(total / 2)} moves · reviewed by ${engine}`, W / 2, 796);
     context.fillStyle = TEXT; font(context, 20, 600); context.fillText('Made with kamkm chess', W / 2, 900);

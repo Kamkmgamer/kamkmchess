@@ -2,9 +2,9 @@ import type { OnlineMatchView } from '../online/updates.js';
 import type { ResultReason } from '../online/contracts.js';
 import { parsePosition } from '../rules/index.js';
 import { captureReplay } from './replay.js';
-import type { GameReplay, RecapResult } from './replay.js';
+import type { GameReplay, RecapReason } from './replay.js';
 
-const REASONS: Record<Exclude<ResultReason, 'abort'>, RecapResult['reason']> = {
+const REASONS: Record<Exclude<ResultReason, 'abort'>, RecapReason> = {
   checkmate: 'checkmate', resignation: 'resignation', timeout: 'timeout', abandonment: 'abandonment',
   stalemate: 'stalemate', repetition: 'threefold-repetition', fifty_move: 'fifty-move-rule',
   insufficient_material: 'dead-position', agreement: 'draw-agreement', opening_reply_timeout: 'opening-reply-timeout', illegal_move: 'illegal-move',

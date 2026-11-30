@@ -20,6 +20,8 @@ const paths = {
   user: 'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21v-2a8 8 0 0 1 16 0v2',
   trophy: 'M8 4h8v4a4 4 0 0 1-8 0V4M6 5H3v2a4 4 0 0 0 5 4M18 5h3v2a4 4 0 0 1-5 4M12 12v6M8 21h8M9 18h6',
   flag: 'M6 21V4M6 4h10l-2 4 2 4H6',
+  film: 'M4 5h16v14H4zM4 9h16M4 15h16M8 5v4m8-4v4M8 15v4m8-4v4',
+  upload: 'M12 15V3m-5 5 5-5 5 5M4 17v4h16v-4',
   handshake: 'm4 12 3-3 4 2 2-2 4 3-3 3M7 9l-2-2M17 12l3-2',
 } as const;
 export type IconName = keyof typeof paths;

@@ -2,6 +2,7 @@ import type {
   AdjudicationWorkV1, ArmedPremoveNodeV1, ControllerFenceV1, ControllerSnapshotV1,
   GameController, GameControllerIntentResultV1, GameControllerIntentV1,
 } from '../controller/index.js';
+import { IMPORTED_PREFIX_EXTENSION } from '../controller/index.js';
 import { applyCoordinateMove, legalMoves, parsePosition, sanToCoordinateMove } from '../rules/index.js';
 import type { Position } from '../rules/index.js';
 import type { AppliedMoveV1, GameResultV1, PlayerSelectionV1 } from '../storage/index.js';
@@ -22,6 +23,10 @@ const STANDARD_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 /** The watch payload of a hosted game, published by the MCP server. */
 interface WatchBoard {
   gameId: string; fen: string; status: string; players: Record<string, string>; moves: string[];
+  /** The position live play started from; older servers omit it and start from the standard position. */
+  startingFen?: string;
+  /** Moves imported before live play began, played from their own start up to `startingFen`. */
+  importedPrefix?: { startingFen: string; moves: string[] } | null;
   controls?: Record<string, string>;
   clock: { whiteMs: number; blackMs: number; incrementMs?: number; activeSeat?: 'white' | 'black' | null };
   result: { kind?: string; winner?: string | null; reason?: string } | null;
@@ -47,11 +52,13 @@ interface Replay {
   startingFen: string;
   moves: AppliedMoveV1[];
   position: Position;
-  /** Leading SAN count the replay consumed, so a view joined mid-game can skip what it never saw. */
+  /** Leading live SAN count the replay consumed, so a view joined mid-game can skip what it never saw. */
   appliedCount: number;
+  /** Imported moves at the front of `moves`, which the live SAN list does not include. */
+  importedCount: number;
 }
 
-function replayAll(startingFen: string, sans: readonly string[]): Replay | null {
+function replayAll(startingFen: string, sans: readonly string[], idPrefix = 'hosted'): Replay | null {
   let position: Position;
   try { position = parsePosition(startingFen); } catch { return null; }
   const moves: AppliedMoveV1[] = [];
@@ -59,13 +66,29 @@ function replayAll(startingFen: string, sans: readonly string[]): Replay | null 
     const move = sanToCoordinateMove(position, san);
     if (!move) return null;
     const before = position;
-    position = applyCoordinateMove(before, move).position;
+    const transition = applyCoordinateMove(before, move);
+    position = transition.position;
     moves.push({
-      moveId: `hosted-${index}`, from: move.from, to: move.to, promotion: move.promotion ?? null,
-      san, fenBefore: before.fen, fenAfter: position.fen, eventId: `hosted-${index}`,
+      moveId: `${idPrefix}-${index}`, from: move.from, to: move.to, promotion: move.promotion ?? null,
+      san: transition.san, fenBefore: before.fen, fenAfter: position.fen, eventId: `${idPrefix}-${index}`,
     });
   }
-  return { startingFen, moves, position, appliedCount: sans.length };
+  return { startingFen: parsePosition(startingFen).fen, moves, position, appliedCount: sans.length, importedCount: 0 };
+}
+
+/**
+ * The whole game as first seen: any imported moves, then the live moves from
+ * the match's starting position, checked against the payload FEN. An import
+ * that does not lead to the live start is dropped rather than trusted.
+ */
+export function replayWatch(board: Pick<WatchBoard, 'fen' | 'moves' | 'startingFen' | 'importedPrefix'>): Replay | null {
+  const liveStart = board.startingFen ?? STANDARD_FEN;
+  const live = replayAll(liveStart, board.moves);
+  if (!live || live.position.fen !== parsePosition(board.fen).fen) return null;
+  const prefix = board.importedPrefix ? replayAll(board.importedPrefix.startingFen, board.importedPrefix.moves, 'hosted-import') : null;
+  if (!prefix || prefix.moves.length === 0 || prefix.position.fen !== live.startingFen) return live;
+  return { startingFen: prefix.startingFen, moves: [...prefix.moves, ...live.moves], position: live.position,
+    appliedCount: live.appliedCount, importedCount: prefix.moves.length };
 }
 
 /**
@@ -165,10 +188,9 @@ export class HostedGameController implements GameController {
   private adopt(board: WatchBoard): void {
     this.board = board;
     if (!this.replay) {
-      // A first sight either replays the whole game from the standard start
-      // (verified against the payload FEN) or anchors on the position as seen.
-      const full = replayAll(STANDARD_FEN, board.moves);
-      this.replay = full && full.position.fen === board.fen ? full : replayAll(board.fen, []);
+      // A first sight either replays the whole game from its start (verified
+      // against the payload FEN) or anchors on the position as seen.
+      this.replay = replayWatch(board) ?? replayAll(board.fen, []);
       return;
     }
     const fresh = board.moves.slice(this.replay.appliedCount);
@@ -180,14 +202,15 @@ export class HostedGameController implements GameController {
       const move = sanToCoordinateMove(position, san);
       if (!move) { this.replay = replayAll(board.fen, []); return; }
       const before = position;
-      position = applyCoordinateMove(before, move).position;
+      const transition = applyCoordinateMove(before, move);
+      position = transition.position;
       moves.push({
         moveId: `hosted-${consumed + offset}`, from: move.from, to: move.to, promotion: move.promotion ?? null,
-        san, fenBefore: before.fen, fenAfter: position.fen, eventId: `hosted-${consumed + offset}`,
+        san: transition.san, fenBefore: before.fen, fenAfter: position.fen, eventId: `hosted-${consumed + offset}`,
       });
       consumed += 1;
     }
-    this.replay = { startingFen: this.replay.startingFen, moves, position, appliedCount: consumed };
+    this.replay = { startingFen: this.replay.startingFen, moves, position, appliedCount: consumed, importedCount: this.replay.importedCount };
   }
 
   private seatOf(color: ClockSide): PlayerSelectionV1 {
@@ -268,8 +291,11 @@ export class HostedGameController implements GameController {
           currentLine: { lineId: 'hosted', eventIds: [] }, discardedLines: [],
         },
         result, practice: { mode: 'ordinary', scored: false, sourceGameId: null, sourcePositionFen: null, originalResult: null },
-        extensions: { 'hosted-replay': { version: 1, data: { complete: replay.moves.length === board.moves.length,
-          resultKind: board.result?.kind ?? null, resultReason: board.result?.reason ?? null } } },
+        extensions: {
+          'hosted-replay': { version: 1, data: { complete: replay.moves.length === replay.importedCount + board.moves.length,
+            resultKind: board.result?.kind ?? null, resultReason: board.result?.reason ?? null } },
+          ...(replay.importedCount > 0 ? { [IMPORTED_PREFIX_EXTENSION]: { version: 1, data: { plyCount: replay.importedCount, source: 'hosted' } } } : {}),
+        },
       },
       position,
       clockReading,
