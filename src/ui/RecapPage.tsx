@@ -94,7 +94,7 @@ export default function RecapPage({ input, onClose }: { readonly input: RecapInp
     const offset = cursor.current >= timeline.duration ? 0 : cursor.current;
     const began = performance.now();
     const audioStart = (context?.currentTime ?? 0) + 0.02;
-    if (context) scheduleMusic(context, context.destination, timeline, { offset, at: audioStart, duration: timeline.duration - offset, volume });
+    const stopMusic = context ? scheduleMusic(context, context.destination, timeline, { offset, at: audioStart, duration: timeline.duration - offset, volume }) : null;
     let frame = 0;
     const draw = () => {
       const elapsed = context ? Math.max(0, context.currentTime - audioStart) : (performance.now() - began) / 1000;
@@ -109,7 +109,7 @@ export default function RecapPage({ input, onClose }: { readonly input: RecapInp
     document.addEventListener('visibilitychange', hide);
     frame = requestAnimationFrame(draw);
     return () => {
-      cancelAnimationFrame(frame); document.removeEventListener('visibilitychange', hide);
+      cancelAnimationFrame(frame); document.removeEventListener('visibilitychange', hide); stopMusic?.();
       void context?.close().catch(() => undefined);
       if (audio.current === context) audio.current = null;
     };
