@@ -157,10 +157,11 @@ async function record(timeline: RecapTimeline, assets: RenderAssets, orientation
     return await new Promise<ExportResult>((resolve, reject) => {
       const chunks: Blob[] = [];
       let bytes = 0, frame = 0, finished = false, failure: Error | null = null;
+      let stopMusic: () => void = () => undefined;
       const started = performance.now();
       const audioStart = audio?.currentTime ?? 0;
       const cleanup = () => {
-        cancelAnimationFrame(frame); clearInterval(watchdog);
+        cancelAnimationFrame(frame); clearInterval(watchdog); stopMusic();
         document.removeEventListener('visibilitychange', visibility);
         signal.removeEventListener('abort', abort); audio?.removeEventListener('statechange', audioState);
       };
@@ -207,7 +208,7 @@ async function record(timeline: RecapTimeline, assets: RenderAssets, orientation
       try {
         renderFrame(canvas, timeline, 0, assets, orientation);
         recorder.start(1000);
-        if (destination && audio) scheduleMusic(audio, destination, timeline, { offset: 0, at: audioStart, duration: timeline.duration, volume });
+        if (destination && audio) stopMusic = scheduleMusic(audio, destination, timeline, { offset: 0, at: audioStart, duration: timeline.duration, volume });
         frame = requestAnimationFrame(draw);
       } catch (error) { stop(error instanceof Error ? error : new Error('Recording could not start.')); }
     });

@@ -29,6 +29,24 @@ describe('recap composition', () => {
     expect(moves.at(-1)!.move!.ply).toBe(review.moves.length);
     expect(moves.map(scene => scene.move!.ply)).toEqual([...moves.map(scene => scene.move!.ply)].sort((a, b) => a - b));
   });
+  it('lands every move on a beat and gives a decisive move a breath before it and time after it', () => {
+    const review = reviewedGame();
+    const timeline = planRecap({ ...review, moves: review.moves.map(move => move.ply === 3 ? { ...move, grade: 'blunder' as const } : move) });
+    const beats = (seconds: number) => seconds * timeline.bpm / 60;
+    const moves = timeline.scenes.filter(scene => scene.kind === 'move');
+    expect(moves.every(scene => scene.land === scene.start && Number.isInteger(beats(scene.land)))).toBe(true);
+    expect(moves.map(scene => scene.key)).toEqual([false, false, true, true]);
+    // e5 holds two beats for the rise into g4; g4 holds two more before the mate.
+    expect(moves.map(scene => beats(scene.duration))).toEqual([1, 3, 8, 6]);
+  });
+  it('opens a skip with a lead-in before the move lands', () => {
+    const sans: string[] = [];
+    for (let i = 0; i < 22; i++) sans.push('Nf3', 'Nf6', 'Ng1', 'Ng8');
+    const timeline = planRecap(reviewedGame(sans), 'highlights');
+    const skips = timeline.scenes.filter(scene => scene.jump);
+    expect(skips.length).toBeGreaterThan(0);
+    expect(skips.every(scene => (scene.land - scene.start) * timeline.bpm / 60 === 3)).toBe(true);
+  });
   it('generates bounded, repeatable music events on the same timeline', () => {
     const timeline = planRecap(reviewedGame());
     const first = musicScore(timeline);
