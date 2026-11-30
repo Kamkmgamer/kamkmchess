@@ -94,12 +94,12 @@
   .sidebar-game-setup .editor-castling-rights label { min-height: 44px; }
   .sidebar-game-setup .editor-piece-choice { height: auto; min-height: 44px; aspect-ratio: 1; }
 }
-/* Grouped sections: muted labels, small section headings and hairline dividers. */
+/* Grouped sections: muted labels, sentence-case section headings and hairline dividers. */
 .right-game-sidebar .sidebar-game-setup label { color: var(--t3-text-muted, var(--t3-text)); }
 .sidebar-game-setup > .game-opponent-options, .sidebar-game-setup > .game-start-form { padding-top: 24px; border-top: 1px solid var(--t3-border); }
 .sidebar-game-setup .opponent-panel .panel-heading :is(h2, h3), .quartz .sidebar-game-setup .opponent-panel .panel-heading :is(h2, h3),
 .sidebar-game-setup > .game-opponent-options > h3, .sidebar-game-setup .game-time-options legend, .sidebar-game-setup .game-position-heading > span {
-  color: var(--t3-text-muted, var(--t3-text)); font: 600 12px/1.5 'Inter Tight', system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--t3-text); font: 600 14px/1.5 'Inter Tight', system-ui, sans-serif; letter-spacing: 0;
 }
 .right-game-sidebar .sidebar-game-setup :is(input, select, textarea) { transition: border-color 120ms ease; }
 .right-game-sidebar .sidebar-game-setup :is(input, select, textarea):hover:not(:disabled) { border-color: var(--t3-text-muted, var(--t3-text)); }

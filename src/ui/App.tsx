@@ -1415,7 +1415,7 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
             accountUser={hostedGame && seatJoined && side === hostedGame.side ? clerkUser : null} /><div className="player-meta"><div className="player-name"><strong title={playerLabel(side)}>{playerLabel(side)}</strong></div>
           <CapturedPieces pieces={side === 'white' ? captures.capturedByWhite : captures.capturedByBlack} capturedColor={side === 'white' ? 'b' : 'w'}
             advantage={side === 'white' ? (captures.advantage > 0 ? captures.advantage : null) : captures.advantage < 0 ? -captures.advantage : null} /></div>
-          {clockHeld && activeSide === side && <span className="clock-held" title="Clock held after a failed model turn">held</span>}
+          {clockHeld && activeSide === side && <span className="clock-held" title="Clock held after a failed model turn">Held</span>}
           <time className={`clock ${activeSide === side ? 'running' : ''} ${clockHeld && activeSide === side ? 'held' : ''}`} data-low={clocks[`${side}Ms`] < 20_000 || undefined} aria-label={`${side} clock ${formatClock(clocks[`${side}Ms`])}${clockHeld && activeSide === side ? ', held' : ''}`}>{formatClock(clocks[`${side}Ms`])}</time>
           {canAddClockTime && <IconButton icon="plus" label={`Add 1 minute to ${side === 'white' ? 'White' : 'Black'}`} disabled={working} onClick={() => void addClockTime(side, 60_000)} />}
         </div>)}
