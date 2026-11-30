@@ -1,4 +1,5 @@
 @import '../theme-tokens.css';
+@import '../viewport.css';
 @import '../ui/board.css';
 @import '../components/quartz/styles.css';
 @source '../';
@@ -261,6 +262,10 @@ body { margin: 0; }
   .game-sidebar { display: none; }
   .site-main { margin-left: 0; }
   .quartz .mobile-menu-trigger { display: inline-flex; }
+  /* The settings tab mirrors the menu button inside the hero frame instead of hanging off the
+     screen edge, where it overlapped the frame's corner and sat under a landscape notch. */
+  .quartz .mobile-menu-trigger { inset-block-start: max(var(--space-6), env(safe-area-inset-top)); inset-inline-start: max(var(--space-6), env(safe-area-inset-left)); }
+  .quartz .game-options-reopen { top: max(var(--space-6), env(safe-area-inset-top)); right: max(var(--space-6), env(safe-area-inset-right)); width: var(--control-lg); height: var(--control-lg); border-radius: var(--radius-soft); }
 }
 @media (min-width: 1001px) and (max-height: 800px) {
   .game-sidebar { padding-top: var(--space-4); gap: var(--space-4); }
@@ -289,7 +294,6 @@ body { margin: 0; }
   .hero-introduction h1 { max-width: 12ch; }
   .hero-introduction > p { max-width: min(34ch, 100%); }
   .hero-introduction > [data-slot='button'] { margin-top: var(--space-1); }
-  .quartz .mobile-menu-trigger { inset-block-start: calc(var(--space-4) + var(--space-2)); inset-inline-start: calc(var(--space-4) + var(--space-2)); }
   .quartz .page-sections { border-radius: calc(var(--radius-frame) * 2) calc(var(--radius-frame) * 2) 0 0; }
   .page-sections :is(.idea-section, .preview-section, .questions-section) { padding-block: var(--space-15); }
   .page-sections :is(.idea-section, .preview-section) { padding-bottom: 0; }

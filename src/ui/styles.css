@@ -1,4 +1,5 @@
 @import '../theme-tokens.css';
+@import '../viewport.css';
 @import './board.css';
 
 /* Dark appearance lifts the page slightly off pure black and recesses panels below it, so the near-white
@@ -132,7 +133,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .player-row .clock.running[data-low="true"] { background: #c03a2b; color: #fff; }
 /* A held clock (after a failed model turn) stops reading as live. */
 .player-row .clock.running.held { background: var(--panel); color: var(--dim); box-shadow: none; outline: 1px dashed var(--edge-strong); outline-offset: -1px; }
-.clock-held { margin-left: auto; align-self: center; font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); }
+.clock-held { margin-left: auto; align-self: center; font-size: 12px; font-weight: 600; color: var(--dim); }
 .clock-held + .clock { margin-left: 8px; }
 .playing-board.with-evaluation { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 8px; }
 /* Anything after the bar and board (the armed-premove notice) spans the full row. */

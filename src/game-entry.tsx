@@ -134,5 +134,5 @@ void (hostedRequest
   );
 }).catch((error: unknown) => {
   const message = error instanceof Error ? error.message : 'The local chess game could not be opened.';
-  rootView.render(<main className="focus-page" role="alert" aria-description={message}><h1>Couldn’t open chess</h1><button onClick={() => window.location.reload()}>Reload</button></main>);
+  rootView.render(<main className="focus-page" role="alert"><h1>Couldn’t open chess</h1><p className="muted">{message}</p><button className="button primary" type="button" onClick={() => window.location.reload()}>Reload</button></main>);
 }));
