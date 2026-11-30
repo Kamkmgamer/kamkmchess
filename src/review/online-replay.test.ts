@@ -21,7 +21,7 @@ describe('online recap adapter', () => {
   });
   it('preserves abandonment and rejects aborted or incomplete games', () => {
     const original = view();
-    expect(captureOnlineReplay({ ...original, result: { kind: 'win', winner: 'black', reason: 'abandonment' } }, 'guest').result.reason).toBe('abandonment');
+    expect(captureOnlineReplay({ ...original, result: { kind: 'win', winner: 'black', reason: 'abandonment' } }, 'guest').result).toMatchObject({ kind: 'final', reason: 'abandonment' });
     expect(() => captureOnlineReplay({ ...original, result: { kind: 'abort', winner: null, reason: 'abort' } }, 'guest')).toThrow('scored');
     expect(() => captureOnlineReplay({ ...original, moves: [] }, 'guest')).toThrow('match');
   });

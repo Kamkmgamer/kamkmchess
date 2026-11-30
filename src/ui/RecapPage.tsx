@@ -3,7 +3,7 @@ import type { GameReplay } from '../review/replay.js';
 import { reviewGame } from '../review/review.js';
 import type { GameReview, ReviewProgress } from '../review/review.js';
 import { planRecap, sceneAt } from '../recap/timeline.js';
-import type { RecapMode } from '../recap/timeline.js';
+import type { RecapMode, RecapRange } from '../recap/timeline.js';
 import { scheduleMusic } from '../recap/music.js';
 import { exportRecap } from '../video/export.js';
 import type { ExportProgress, ExportResult } from '../video/export.js';
@@ -20,6 +20,15 @@ export interface RecapInput {
   readonly pieceStyle: PieceStyle;
   readonly orientation: 'white' | 'black';
   readonly initialView?: 'review' | 'video';
+  /** The moves the video starts with, as inclusive zero-based indices; the whole game when absent. */
+  readonly range?: RecapRange;
+}
+
+/** The requested range, kept inside the replay's moves. */
+function initialRange(input: RecapInput): RecapRange {
+  const last = input.replay.moves.length - 1;
+  const to = Math.max(0, Math.min(last, input.range?.to ?? last));
+  return { from: Math.max(0, Math.min(to, input.range?.from ?? 0)), to };
 }
 
 function clock(seconds: number): string { return `${Math.floor(seconds / 60)}:${Math.floor(seconds % 60).toString().padStart(2, '0')}`; }
@@ -32,7 +41,10 @@ export default function RecapPage({ input, onClose }: { readonly input: RecapInp
   const [reviewProgress, setReviewProgress] = useState<ReviewProgress | null>(null);
   const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [mode, setMode] = useState<RecapMode>(input.replay.moves.length > 70 ? 'highlights' : 'replay');
+  const [range, setRange] = useState<RecapRange>(() => initialRange(input));
+  // Review only as far as the range needs; a longer range resumes from the saved positions.
+  const [reviewThrough, setReviewThrough] = useState(() => initialRange(input).to + 1);
+  const [mode, setMode] = useState<RecapMode>(() => { const chosen = initialRange(input); return chosen.to - chosen.from + 1 > 70 ? 'highlights' : 'replay'; });
   const [fast, setFast] = useState(false);
   const [playerNames, setPlayerNames] = useState(input.replay.players);
   const [orientation, setOrientation] = useState(input.orientation);
@@ -52,7 +64,7 @@ export default function RecapPage({ input, onClose }: { readonly input: RecapInp
   const timeline = useMemo(() => review ? planRecap({ ...review, replay: { ...review.replay, players: {
     white: playerNames.white.trim() || input.replay.players.white,
     black: playerNames.black.trim() || input.replay.players.black,
-  } } }, mode) : null, [review, mode, playerNames, input.replay.players]);
+  } } }, mode, range) : null, [review, mode, range, playerNames, input.replay.players]);
   const activeScene = timeline ? sceneAt(timeline, time) : null;
   const busy = phase === 'reviewing' || phase === 'exporting';
 
@@ -72,7 +84,7 @@ export default function RecapPage({ input, onClose }: { readonly input: RecapInp
     job.current = controller;
     void (async () => {
       try {
-        const result = await reviewGame(input.replay, controller.signal, progress => { if (!controller.signal.aborted) setReviewProgress(progress); }, fast);
+        const result = await reviewGame(input.replay, controller.signal, progress => { if (!controller.signal.aborted) setReviewProgress(progress); }, fast, reviewThrough);
         const ready = await prepareRenderAssets(planRecap(result), input.boardStyle, input.pieceStyle, controller.signal);
         if (controller.signal.aborted) return;
         setReview(result); setAssets(ready); setPhase('ready');
@@ -82,7 +94,7 @@ export default function RecapPage({ input, onClose }: { readonly input: RecapInp
       }
     })();
     return () => controller.abort();
-  }, [input, attempt, fast]);
+  }, [input, attempt, fast, reviewThrough]);
 
   useEffect(() => {
     if (!playing && timeline && assets && canvas.current) renderFrame(canvas.current, timeline, time, assets, orientation);
@@ -142,7 +154,8 @@ export default function RecapPage({ input, onClose }: { readonly input: RecapInp
       if (controller.signal.aborted || !alive.current) { await result.release(); return; }
       exported.current = result;
       const url = URL.createObjectURL(result.blob); downloadUrl.current = url;
-      setDownload({ url, name: `chess-${input.replay.gameId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80)}.${result.extension}`, blob: result.blob });
+      const partial = timeline.range.from > 0 || timeline.range.to < input.replay.moves.length - 1 ? `-moves-${timeline.range.from + 1}-${timeline.range.to + 1}` : '';
+      setDownload({ url, name: `chess-${input.replay.gameId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80)}${partial}.${result.extension}`, blob: result.blob });
       setPhase('done');
     } catch (error) {
       if (controller.signal.aborted || !alive.current) return;
@@ -154,6 +167,13 @@ export default function RecapPage({ input, onClose }: { readonly input: RecapInp
   }
   function retry(): void { setError(null); setPhase('reviewing'); setAttempt(value => value + 1); }
   function changeMode(next: RecapMode): void { seek(0); clearDownload(); setMode(next); if (review) setPhase('ready'); }
+  function changeRange(next: RecapRange): void {
+    const chosen = { from: Math.min(next.from, next.to), to: Math.max(next.from, next.to) };
+    seek(0); clearDownload(); setRange(chosen);
+    if (chosen.to + 1 > (review?.moves.length ?? 0) && chosen.to + 1 > reviewThrough) {
+      setError(null); setPhase('reviewing'); setReviewThrough(chosen.to + 1);
+    }
+  }
   async function share(): Promise<void> {
     if (!download) return;
     try { await navigator.share({ files: [new File([download.blob], download.name, { type: download.blob.type })] }); }
@@ -187,7 +207,7 @@ export default function RecapPage({ input, onClose }: { readonly input: RecapInp
         {busy && <div className="recap-progress" role="status" aria-live="polite">
           <p>{progressLabel}</p><progress value={percentage} max={1} aria-label={progressLabel} />
           <div className="recap-progress-detail"><span>{phase === 'reviewing' ? reviewProgress?.engine ?? 'Stockfish' : `${Math.round(percentage * 100)}%`}</span>
-            {phase === 'reviewing' && <span>{reviewProgress?.completed ?? 0}/{input.replay.moves.length}</span>}</div>
+            {phase === 'reviewing' && <span>{reviewProgress?.completed ?? 0}/{reviewProgress?.total ?? reviewThrough}</span>}</div>
           <button className="button secondary" type="button" onClick={cancel}>Cancel</button>
         </div>}
         {error && <p className="recap-error" role="alert">{error}</p>}
@@ -199,9 +219,17 @@ export default function RecapPage({ input, onClose }: { readonly input: RecapInp
             <output>{clock(time)} / {clock(timeline.duration)}</output>
           </div>
           <fieldset className="recap-mode" disabled={busy}><legend>Include</legend>
-            <label><input type="radio" name="recap-mode" checked={mode === 'replay'} onChange={() => changeMode('replay')} />Full game</label>
+            <label><input type="radio" name="recap-mode" checked={mode === 'replay'} onChange={() => changeMode('replay')} />Every move</label>
             <label><input type="radio" name="recap-mode" checked={mode === 'highlights'} onChange={() => changeMode('highlights')} />Highlights</label>
           </fieldset>
+          {input.replay.moves.length > 1 && <fieldset className="recap-range" disabled={busy}><legend>Moves</legend>
+            <label>From<select value={range.from} onChange={event => changeRange({ from: Number(event.target.value), to: range.to })}>
+              {input.replay.moves.map((move, index) => <option key={index} value={index} disabled={index > range.to}>{move.label}</option>)}
+            </select></label>
+            <label>To<select value={range.to} onChange={event => changeRange({ from: range.from, to: Number(event.target.value) })}>
+              {input.replay.moves.map((move, index) => <option key={index} value={index} disabled={index < range.from}>{move.label}</option>)}
+            </select></label>
+          </fieldset>}
           <label className="recap-volume">Music<input type="range" min={0} max={1} step={0.05} value={volume} aria-label="Music volume" aria-valuetext={volume === 0 ? 'Muted' : `${Math.round(volume * 100)}%`} disabled={busy}
             onChange={event => { setPlaying(false); clearDownload(); setVolume(Number(event.target.value)); }} /></label>
           <div className="recap-export-actions">

@@ -1,0 +1,32 @@
+.focus-page.import-page { width: min(100%, 1040px); max-width: 1040px; }
+.import-page .panel-heading h2 { outline: none; }
+.import-heading { align-items: start; }
+.import-heading p { margin: 0 0 18px; color: var(--dim); overflow-wrap: anywhere; }
+.import-source { display: grid; gap: 10px; width: min(100%, 560px); }
+.import-source label { font-weight: 600; }
+.import-source textarea { width: 100%; min-width: 0; min-height: 180px; resize: vertical; font: 13px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; }
+.import-source-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+.import-source-actions .button { min-height: 44px; }
+.import-error { margin: 0; overflow-wrap: anywhere; }
+.import-layout { display: grid; grid-template-columns: minmax(0, 560px) minmax(260px, 360px); gap: 32px; align-items: start; }
+.import-board-column { min-width: 0; }
+.import-player { min-height: 32px; font-weight: 600; overflow-wrap: anywhere; }
+.import-player-bottom { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.import-navigation { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 8px; }
+.import-navigation span { min-width: 76px; text-align: center; color: var(--dim); font-variant-numeric: tabular-nums; }
+.import-panel { min-width: 0; display: grid; gap: 18px; }
+.import-game-picker { display: grid; gap: 6px; font-weight: 600; }
+.import-game-picker select { width: 100%; min-width: 0; min-height: 44px; }
+.import-summary { display: grid; gap: 4px; padding-bottom: 16px; border-bottom: 1px solid var(--edge); }
+.import-summary strong { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.import-summary span { color: var(--dim); overflow-wrap: anywhere; }
+.import-summary p { margin: 8px 0 0; color: var(--dim); font-size: .875rem; }
+.import-actions { display: grid; gap: 10px; }
+.import-actions .button { min-height: 44px; width: 100%; }
+.import-moves { display: flex; flex-direction: column; max-height: 320px; min-height: 0; border: 1px solid var(--edge); border-radius: 8px; overflow: hidden; }
+.import-moves > p { margin: 12px; color: var(--dim); }
+.import-again { justify-self: start; }
+@media (max-width: 760px) {
+  .import-layout { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .import-board-column { width: min(100%, 560px); margin-inline: auto; }
+}

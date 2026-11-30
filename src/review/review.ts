@@ -27,8 +27,14 @@ function legalPv(position: Position, line: ReviewLine): boolean {
   } catch { return false; }
 }
 
-export async function reviewGame(replay: GameReplay, signal: AbortSignal, onProgress: (value: ReviewProgress) => void, fast = false): Promise<GameReview> {
+/**
+ * Reviews the replay's moves in order. `through` stops after that many moves; a later call
+ * with a larger limit resumes from the saved positions, so ranges can grow without repeating work.
+ */
+export async function reviewGame(replay: GameReplay, signal: AbortSignal, onProgress: (value: ReviewProgress) => void, fast = false,
+  through = replay.moves.length): Promise<GameReview> {
   aborted(signal);
+  const total = Math.max(0, Math.min(replay.moves.length, Math.trunc(through)));
   const preferred: BrowserEngineId = !fast && await isEngineDownloaded('stockfish-full') ? 'stockfish-full' : 'stockfish-lite';
   const nodes = fast ? 20_000 : NODES;
   for (const engineId of preferred === 'stockfish-full' ? ['stockfish-full', 'stockfish-lite'] as const : ['stockfish-lite'] as const) {
@@ -36,10 +42,10 @@ export async function reviewGame(replay: GameReplay, signal: AbortSignal, onProg
     const engine = BROWSER_ENGINES[engineId].name;
     let worker: BrowserUciEngine | null = null;
     try {
-      onProgress({ engine, completed: 0, total: replay.moves.length, download: null, fallback });
+      onProgress({ engine, completed: 0, total, download: null, fallback });
       const key = JSON.stringify({ v: REVIEW_VERSION, engine: `${ENGINE_VERSION}/${engineId}`, nodes,
         game: replay.gameId, scope: replay.scope, line: replay.lineId, fen: replay.startingFen,
-        moves: replay.moves.map(move => move.uci), result: [replay.result.winner, replay.result.reason] });
+        moves: replay.moves.map(move => move.uci) });
       const cached = await loadReview(key);
       // Reject incomplete or incompatible persisted records before resuming.
       const reviewed: ReviewedMove[] = [];
@@ -51,17 +57,17 @@ export async function reviewGame(replay: GameReplay, signal: AbortSignal, onProg
           || (move.loss !== null && (!Number.isFinite(move.loss) || move.loss < 0 || move.loss > 1))) break;
         reviewed.push({ ...move, ...replay.moves[index]! });
       }
-      if (reviewed.length === replay.moves.length) {
-        aborted(signal); onProgress({ engine, completed: reviewed.length, total: replay.moves.length, download: null, fallback });
+      if (reviewed.length >= total) {
+        aborted(signal); onProgress({ engine, completed: total, total, download: null, fallback });
         return { replay, engineId, moves: reviewed };
       }
       const assets = await downloadBrowserEngine(engineId, progress => {
-        if (!signal.aborted) onProgress({ engine, completed: reviewed.length, total: replay.moves.length,
+        if (!signal.aborted) onProgress({ engine, completed: reviewed.length, total,
           download: Math.min(1, progress.loaded / Math.max(1, progress.total)), fallback });
       }, signal);
       aborted(signal);
       worker = new BrowserUciEngine(assets);
-      for (let index = reviewed.length; index < replay.moves.length; index++) {
+      for (let index = reviewed.length; index < total; index++) {
         aborted(signal);
         const move = replay.moves[index]!;
         const position = parsePosition(move.fenBefore);
@@ -91,7 +97,7 @@ export async function reviewGame(replay: GameReplay, signal: AbortSignal, onProg
         aborted(signal);
         await saveReview(key, reviewed);
         aborted(signal);
-        onProgress({ engine, completed: reviewed.length, total: replay.moves.length, download: null, fallback });
+        onProgress({ engine, completed: reviewed.length, total, download: null, fallback });
       }
       return { replay, engineId, moves: reviewed };
     } catch (error) {

@@ -5,6 +5,9 @@ import type { OpponentIdentityV1 } from '../opponents/index.js';
 import type { LocalGameSession, MatchComposition } from './match-composition.js';
 import { parsePosition } from '../rules/index.js';
 import type { Square } from '../rules/index.js';
+import { coordinateMove, importedPosition } from '../import/setup.js';
+import type { SetupImport } from '../import/setup.js';
+export type { SetupImport } from '../import/setup.js';
 import { startClassifiedLocalGame } from './board-input.js';
 import { editorSideToMove, positionSetupError, readEditorPieces, setPositionCastlingRight, setPositionEnPassantSquare, setPositionSideToMove } from './position-editor.js';
 import { PositionEditorBoard } from './PositionEditorBoard.js';
@@ -32,6 +35,8 @@ export interface NewGameDraft {
 interface NewGameSetupProps {
   readonly composition: MatchComposition;
   readonly startingFen?: string | undefined;
+  /** Continue an imported game instead of starting from a position. */
+  readonly imported?: SetupImport | undefined;
   readonly draft?: NewGameDraft | undefined;
   readonly focus?: 'opponent' | 'time' | 'position' | null | undefined;
   readonly onStarted: (game: StartedSidebarGame) => void;
@@ -39,12 +44,13 @@ interface NewGameSetupProps {
 const STANDARD_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const EN_PASSANT_SQUARES = ['-', ...'abcdefgh'.split('').flatMap(file => [`${file}3`, `${file}6`])];
 
-export function NewGameSetup({ composition, startingFen, draft, focus, onStarted }: NewGameSetupProps) {
+export function NewGameSetup({ composition, startingFen, imported: importRequest, draft, focus, onStarted }: NewGameSetupProps) {
   useEffect(() => {
     const frame = requestAnimationFrame(() => document.getElementById(focus === 'time' ? 'starting-minutes' : 'white-player')?.focus());
     return () => cancelAnimationFrame(frame);
   }, [focus]);
-  const [editorOpen, setEditorOpen] = useState(Boolean(startingFen) || focus === 'position');
+  const [imported, setImported] = useState<SetupImport | null>(importRequest ?? null);
+  const [editorOpen, setEditorOpen] = useState(!importRequest && (Boolean(startingFen) || focus === 'position'));
   const [setupFen, setSetupFen] = useState(startingFen ?? STANDARD_FEN);
   const [setupMinutes, setSetupMinutes] = useState(draft?.minutes ?? 15);
   const [setupIncrement, setSetupIncrement] = useState(draft?.increment ?? 10);
@@ -81,8 +87,11 @@ export function NewGameSetup({ composition, startingFen, draft, focus, onStarted
         const otherSide = agentSide === 'white' ? 'black' : 'white';
         const opponent = sideKinds[otherSide];
         if (opponent === 'ai') throw new Error('For a shared game, choose Human, Engine or Agent for the other side.');
-        const fen = parsePosition(setupFen.trim() || STANDARD_FEN).fen;
-        const board = await new ChessMcpClient().call('start_game', { model_name: `${agentSide} agent`, color: agentSide, opponent, defer_join: true, starting_fen: fen, minutes: setupMinutes, increment_seconds: setupIncrement, engine_think_ms: serverThink });
+        const fen = parsePosition(imported ? importedPosition(imported) : setupFen.trim() || STANDARD_FEN).fen;
+        // The server plays on from the chosen move and keeps the imported moves for viewers and replays.
+        const importedPrefix = imported && imported.ply > 0
+          ? { imported_prefix: { starting_fen: imported.game.startingFen, moves: imported.game.moves.slice(0, imported.ply).map(move => move.san) } } : {};
+        const board = await new ChessMcpClient().call('start_game', { model_name: `${agentSide} agent`, color: agentSide, opponent, defer_join: true, starting_fen: fen, ...importedPrefix, minutes: setupMinutes, increment_seconds: setupIncrement, engine_think_ms: serverThink });
         const invitations: Record<string, string> = { [agentSide]: String(board.seat_url) };
         if (opponent === 'agent') invitations[otherSide] = String(board.opponent_url);
         sessionStorage.setItem(`agent-game:${String(board.gameId)}`, JSON.stringify(invitations));
@@ -96,7 +105,8 @@ export function NewGameSetup({ composition, startingFen, draft, focus, onStarted
       configuredPlayers = composePlayersBySide(sideKinds, setupSelections);
     } catch (error) { setSetupError(error instanceof Error ? error.message : 'Check both opponents before starting.'); return; }
     let startingFen: string | undefined;
-    if (setupFen.trim()) {
+    if (imported) startingFen = imported.game.startingFen;
+    else if (setupFen.trim()) {
       try { startingFen = parsePosition(setupFen.trim()).fen; }
       catch (error) {
         setSetupError(positionSetupError(error));
@@ -108,6 +118,10 @@ export function NewGameSetup({ composition, startingFen, draft, focus, onStarted
       const nextSession = await composition.startNewLocalGame({
         players: configuredPlayers,
         ...(startingFen === undefined ? {} : { startingFen }),
+        ...(imported && imported.ply > 0 ? {
+          startingMoves: imported.game.moves.slice(0, imported.ply).map(move => coordinateMove(move.uci)),
+          startingMovesSource: imported.game.source,
+        } : {}),
         startingTimeMinutes: setupMinutes, incrementSeconds: setupIncrement,
       });
       const started = await startClassifiedLocalGame(nextSession.controller, nextSession.controller.snapshot());
@@ -152,8 +166,11 @@ export function NewGameSetup({ composition, startingFen, draft, focus, onStarted
         <label>Minutes<input id="starting-minutes" aria-label="Starting minutes" type="number" inputMode="numeric" min="1" max="180" required value={setupMinutes} onChange={event => setSetupMinutes(Number(event.target.value))} /></label>
         <label>Increment (sec)<input aria-label="Increment seconds" type="number" inputMode="numeric" min="0" max="600" required value={setupIncrement} onChange={event => setSetupIncrement(Number(event.target.value))} /></label>
       </fieldset>
-      <div className="game-position-heading"><span>Starting position</span><button className="button quiet" type="button" aria-label="Custom starting position" aria-expanded={editorOpen} onClick={() => setEditorOpen(value => !value)}>Board setup</button></div>
-      {editorOpen && <>
+      {imported ? <>
+        <div className="game-position-heading"><span>Starting position</span><button className="button quiet" type="button" onClick={() => { setImported(null); setSetupError(''); }}>Remove import</button></div>
+        <p className="game-import-summary">{imported.game.players.white} vs {imported.game.players.black} · {imported.ply > 0 ? `after ${imported.game.moves[imported.ply - 1]!.label}` : 'start'}</p>
+      </> : <div className="game-position-heading"><span>Starting position</span><button className="button quiet" type="button" aria-label="Custom starting position" aria-expanded={editorOpen} onClick={() => setEditorOpen(value => !value)}>Board setup</button></div>}
+      {editorOpen && !imported && <>
           <div className="position-editor-layout">
             <PositionEditorBoard fen={setupFen || STANDARD_FEN} flipped={editorFlipped} onFlip={() => setEditorFlipped(value => !value)}
               onChange={fen => { setSetupFen(fen); setSetupError(''); }} onError={error => setSetupError(positionSetupError(error))} />

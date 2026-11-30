@@ -94,7 +94,14 @@ func (s *Server) watch(w http.ResponseWriter, r *http.Request) {
 	if match.Status == online.MatchActive && !s.PlayersReady(match) {
 		status = "waiting-for-players"
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"gameId": match.MatchID, "fen": match.PositionFEN, "status": status, "players": players, "controls": controls, "moves": moves, "clock": s.clock(match), "result": match.Result, "premoves": s.premovesView(match), "watch_url": s.watchURL(match.MatchID)})
+	payload := map[string]any{"gameId": match.MatchID, "fen": match.PositionFEN, "startingFen": match.StartingFEN, "status": status, "players": players, "controls": controls, "moves": moves, "clock": s.clock(match), "result": match.Result, "premoves": s.premovesView(match), "watch_url": s.watchURL(match.MatchID)}
+	// moves stays the live SAN list from startingFen. An imported game also
+	// names the opening that led to startingFen, so a viewer can show the
+	// whole game.
+	if match.Import != nil {
+		payload["importedPrefix"] = map[string]any{"startingFen": match.Import.SourceFEN, "moves": match.Import.MovesSAN}
+	}
+	writeJSON(w, http.StatusOK, payload)
 }
 
 // premovesView exposes each side's armed conditional pre-moves in the watch payload, so

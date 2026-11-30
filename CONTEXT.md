@@ -141,6 +141,12 @@ An explicit refusal by a model opponent to make a move, resulting in a loss for 
 **Custom starting position**:
 A chess position chosen by a player as the starting point for a chess game.
 
+**Imported game**:
+A chess game read from a PGN record or a Lichess or Chess.com link, with its moves checked by the page's own rules.
+
+**Imported opening**:
+The moves of an imported game that a new game starts with. They appear in the move list, review and video like played moves, carry no clock time, and cannot be undone.
+
 **Guest game**:
 A game saved for a human player without being associated with an account.
 

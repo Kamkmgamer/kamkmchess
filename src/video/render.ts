@@ -5,7 +5,7 @@ import type { ReviewedMove } from '../review/review.js';
 import { BROWSER_ENGINES } from '../engines/browser.js';
 import { formatEvaluation, whiteEvaluationPercent } from '../engines/uci-score.js';
 import type { EvaluationScore } from '../engines/uci-score.js';
-import { sceneAt } from '../recap/timeline.js';
+import { reachesResult, sceneAt } from '../recap/timeline.js';
 import type { RecapTimeline } from '../recap/timeline.js';
 import { BOARD_STYLES } from '../ui/board-style.js';
 import type { BoardStyle } from '../ui/board-style.js';
@@ -121,7 +121,9 @@ export function renderFrame(canvas: HTMLCanvasElement, timeline: RecapTimeline, 
   } else {
     context.fillStyle = MUTED;
     const result = timeline.review.replay.result;
-    fitText(context, result.winner === 'draw' ? '½ – ½' : result.winner === 'white' ? '1 – 0' : '0 – 1', 48, 250, 610, 40, 600);
+    const score = !reachesResult(timeline) || result.kind !== 'final' ? 'Game continues'
+      : result.winner === 'draw' ? '½ – ½' : result.winner === 'white' ? '1 – 0' : '0 – 1';
+    fitText(context, score, 48, 250, 610, score === 'Game continues' ? 30 : 40, 600);
   }
   const upper = orientation === 'white' ? 'black' : 'white';
   const lower = upper === 'black' ? 'white' : 'black';
@@ -192,15 +194,17 @@ export function renderFrame(canvas: HTMLCanvasElement, timeline: RecapTimeline, 
   }
   let fraction = 0.5;
   let evaluation = '';
-  if (move) {
-    const score = frameEvaluation(move);
+  // A recap that starts mid-game opens on the score the previous move left.
+  const scored = move ?? (scene.kind === 'intro' ? timeline.review.moves[timeline.range.from - 1] : undefined);
+  if (scored) {
+    const score = frameEvaluation(scored);
     fraction = whiteEvaluationPercent(score) / 100; evaluation = formatEvaluation(score);
   }
   context.fillStyle = INK; context.fillRect(672, boardY, 8, boardSize);
   context.fillStyle = '#fff'; context.fillRect(672, orientation === 'white' ? boardY + boardSize * (1 - fraction) : boardY, 8, boardSize * fraction);
   context.fillStyle = MUTED;
   fitText(context, evaluation, 48, 1106, 300, 22);
-  context.textAlign = 'right'; fitText(context, `${move?.ply ?? 0}/${timeline.review.moves.length}`, 672, 1106, 200, 22); context.textAlign = 'left';
+  context.textAlign = 'right'; fitText(context, `${move ? move.ply - timeline.range.from : 0}/${timeline.range.to - timeline.range.from + 1}`, 672, 1106, 200, 22); context.textAlign = 'left';
   context.fillStyle = '#d7d9d0'; context.fillRect(48, 1135, 624, 3);
   context.fillStyle = '#567753'; context.fillRect(48, 1135, 624 * Math.min(1, Math.max(0, seconds / timeline.duration)), 3);
   context.fillStyle = MUTED;

@@ -28,7 +28,7 @@ import {
   restoreRepetitionLedger,
   timeoutWinner,
 } from '../rules/index.js';
-import type { CoordinateMove, Position } from '../rules/index.js';
+import type { CoordinateMove, Position, Promotion, RepetitionLedger, Square } from '../rules/index.js';
 import { MAX_FORMAT_CORRECTIONS, MAX_ILLEGAL_MOVE_ATTEMPTS, MAX_PREMOVE_BRANCHES, parseCoordinateMove } from '../moves/index.js';
 import type { ModelTurnDecision, PremoveBranchV1 } from '../moves/index.js';
 import { explainIllegalMove } from '../moves/violations.js';
@@ -105,7 +105,27 @@ export interface GameControllerSetupV1 {
   namespace: GameNamespaceV1;
   ownershipEpoch: number;
   startingFen?: string;
+  /**
+   * Moves already played from `startingFen`, such as an imported game's
+   * opening. They join the move list as ordinary moves without clock time,
+   * and Undo never reaches back into them.
+   */
+  startingMoves?: readonly CoordinateMove[];
+  /** Where `startingMoves` came from, recorded with the import. */
+  startingMovesSource?: string;
   timeControl?: TimeControl;
+}
+
+/** The checkpoint extension that marks a game's imported opening moves. */
+export const IMPORTED_PREFIX_EXTENSION = 'imported-prefix';
+/** The longest imported move list a new game accepts. */
+export const MAX_STARTING_MOVES = 1_000;
+
+/** The number of leading moves a checkpoint imported rather than played, or 0. */
+export function importedMoveCount(checkpoint: Pick<GameCheckpointV1, 'extensions' | 'rules'>): number {
+  const data = checkpoint.extensions[IMPORTED_PREFIX_EXTENSION]?.data;
+  const count = data && typeof data === 'object' && !Array.isArray(data) ? data.plyCount : null;
+  return typeof count === 'number' && Number.isSafeInteger(count) && count > 0 ? Math.min(count, checkpoint.rules.moves.length) : 0;
 }
 
 export interface ControllerFenceV1 {
@@ -345,10 +365,21 @@ interface PreparedSetup {
   readonly namespace: GameNamespaceV1;
   readonly ownershipEpoch: number;
   readonly startingFen: string;
+  /** The position play continues from: after any starting moves. */
   readonly position: Position;
+  readonly repetitionLedger: RepetitionLedger;
+  readonly startingMoves: readonly PreparedStartingMove[];
+  readonly startingMovesSource: string | null;
   readonly timeControl: TimeControl;
   readonly segmentId: string;
   readonly lineId: string;
+}
+
+interface PreparedStartingMove {
+  readonly move: CoordinateMove;
+  readonly san: string;
+  readonly fenBefore: string;
+  readonly fenAfter: string;
 }
 
 interface RegistryConfiguration {
@@ -910,7 +941,29 @@ function prepareSetup(
   if (humanSide !== 'white' && humanSide !== 'black') {
     throw new GameControllerError('invalid-setup', 'The selected human side is invalid.');
   }
-  const position = parsePosition(setup.startingFen ?? INITIAL_POSITION);
+  const startingPosition = parsePosition(setup.startingFen ?? INITIAL_POSITION);
+  let position = startingPosition;
+  let repetitionLedger = createRepetitionLedger(startingPosition);
+  const startingMoves: PreparedStartingMove[] = [];
+  if (setup.startingMoves !== undefined) {
+    if (!Array.isArray(setup.startingMoves) || setup.startingMoves.length > MAX_STARTING_MOVES) {
+      throw new GameControllerError('invalid-setup', `A game can start with at most ${MAX_STARTING_MOVES} imported moves.`);
+    }
+    for (const [index, move] of setup.startingMoves.entries()) {
+      let transition;
+      try { transition = applyCoordinateMove(position, move); }
+      catch (error) {
+        if (error instanceof IllegalMoveError) throw new GameControllerError('invalid-setup', `Imported move ${index + 1} is not legal in its position.`);
+        throw error;
+      }
+      startingMoves.push(Object.freeze({
+        move: Object.freeze({ from: transition.move.from, to: transition.move.to, ...(transition.move.promotion === undefined ? {} : { promotion: transition.move.promotion }) }),
+        san: transition.san, fenBefore: position.fen, fenAfter: transition.position.fen,
+      }));
+      position = transition.position;
+      repetitionLedger = recordPosition(repetitionLedger, position);
+    }
+  }
   const segmentId = idFactory();
   const lineId = idFactory();
   if (
@@ -928,8 +981,12 @@ function prepareSetup(
     modelSelection: setup.modelSelection === undefined ? null : freezeModelSelection(setup.modelSelection),
     namespace,
     ownershipEpoch: setup.ownershipEpoch,
-    startingFen: setup.startingFen ?? INITIAL_POSITION,
+    // Seeded moves carry the canonical FEN of their start, so the stored start matches them exactly.
+    startingFen: startingMoves.length > 0 ? startingPosition.fen : setup.startingFen ?? INITIAL_POSITION,
     position,
+    repetitionLedger,
+    startingMoves,
+    startingMovesSource: startingMoves.length > 0 && typeof setup.startingMovesSource === 'string' ? setup.startingMovesSource.slice(0, 40) : null,
     timeControl: { ...timeControl },
     segmentId,
     lineId,
@@ -943,8 +1000,12 @@ function makeCheckpoint(
   decisionTimeMs: number,
   createdEventId: string,
   result: GameResultV1 = { kind: 'unresolved' },
+  imported: { readonly eventId: string; readonly moveIds: readonly string[] } | null = null,
 ): GameCheckpointV1 {
-  const ledger = createRepetitionLedger(prepared.position);
+  const ledger = prepared.repetitionLedger;
+  if (prepared.startingMoves.length > 0 && (imported === null || imported.moveIds.length !== prepared.startingMoves.length)) {
+    throw new GameControllerError('invalid-configuration', 'Imported moves need an import event and one ID per move.');
+  }
   const players: Record<ClockSide, PlayerSelectionV1> = prepared.players ?? {
     white: prepared.modelSelection === null || prepared.humanSide === 'white' ? { kind: 'human' } : prepared.modelSelection,
     black: prepared.modelSelection === null || prepared.humanSide === 'black' ? { kind: 'human' } : prepared.modelSelection,
@@ -973,7 +1034,16 @@ function makeCheckpoint(
         version: 1,
         positions: ledger.entries.map((entry) => ({ ...entry })),
       },
-      moves: [],
+      moves: prepared.startingMoves.map((seeded, index) => ({
+        moveId: imported!.moveIds[index]!,
+        from: seeded.move.from,
+        to: seeded.move.to,
+        promotion: seeded.move.promotion ?? null,
+        san: seeded.san,
+        fenBefore: seeded.fenBefore,
+        fenAfter: seeded.fenAfter,
+        eventId: imported!.eventId,
+      })),
     },
     history: {
       currentSegmentId: prepared.segmentId,
@@ -1007,7 +1077,7 @@ function makeCheckpoint(
     selections: { players },
     archive: {
       egressStatus: 'eligible',
-      currentLine: { lineId: prepared.lineId, eventIds: [createdEventId] },
+      currentLine: { lineId: prepared.lineId, eventIds: imported === null ? [createdEventId] : [createdEventId, imported.eventId] },
       discardedLines: [],
     },
     result,
@@ -1018,7 +1088,12 @@ function makeCheckpoint(
       sourcePositionFen: null,
       originalResult: null,
     },
-    extensions: {},
+    extensions: imported === null ? {} : {
+      [IMPORTED_PREFIX_EXTENSION]: {
+        version: 1,
+        data: { plyCount: prepared.startingMoves.length, source: prepared.startingMovesSource, eventId: imported.eventId },
+      },
+    },
   };
 }
 
@@ -3623,10 +3698,11 @@ class IndexedGameController implements GameController {
         sampleAtDecision(this.timeSource, decisionTimeMs);
         const usedIds = new Set([prepared.segmentId, prepared.lineId]);
         const eventId = nextUniqueId(this.idFactory, usedIds);
-        const startingFacts = observeEndingFacts(
-          prepared.position,
-          createRepetitionLedger(prepared.position),
-        );
+        const imported = prepared.startingMoves.length === 0 ? null : {
+          eventId: nextUniqueId(this.idFactory, usedIds),
+          moveIds: prepared.startingMoves.map(() => nextUniqueId(this.idFactory, usedIds)),
+        };
+        const startingFacts = observeEndingFacts(prepared.position, prepared.repetitionLedger);
         const initialResult = finalResultForPosition(
           prepared.position,
           startingFacts,
@@ -3649,6 +3725,7 @@ class IndexedGameController implements GameController {
             eventAtMs: decisionTimeMs,
             activeClockDeadlineMs: null,
           }),
+          imported,
         );
         const checkpoint = needsProof
           ? {
@@ -3694,12 +3771,31 @@ class IndexedGameController implements GameController {
           chunkIds: [],
         };
         const events = [event];
+        if (imported !== null) {
+          events.push({
+            eventId: imported.eventId,
+            gameId: this.gameId,
+            sequence: events.length,
+            segmentId: prepared.segmentId,
+            kind: 'moves-imported',
+            occurredAtMs: decisionTimeMs,
+            receiveState: 'complete',
+            egressStatus: 'eligible',
+            payload: eventPayload(createFence(checkpoint), {
+              plyCount: prepared.startingMoves.length,
+              source: prepared.startingMovesSource,
+              moves: prepared.startingMoves.map(seeded => seeded.move.from + seeded.move.to + (seeded.move.promotion ?? '')),
+              positionFen: prepared.position.fen,
+            }),
+            chunkIds: [],
+          });
+        }
         if (needsProof) {
           const query = deadnessQuery(checkpoint);
           const candidateEvent: ArchiveEventV1 = {
             eventId: setupCandidateEventId as string,
             gameId: this.gameId,
-            sequence: 1,
+            sequence: events.length,
             segmentId: prepared.segmentId,
             kind: 'deadness-candidate-created',
             occurredAtMs: decisionTimeMs,
@@ -3916,6 +4012,21 @@ interface RegisteredController {
 }
 
 // Use a registered wrapper so accidental factory calls cannot create a second writer.
+/** The imported opening a restart replays, so a restarted import still begins where it was continued. */
+function importedStartingSetup(checkpoint: GameCheckpointV1): Pick<GameControllerSetupV1, 'startingMoves' | 'startingMovesSource'> {
+  const count = importedMoveCount(checkpoint);
+  if (count === 0) return {};
+  const data = checkpoint.extensions[IMPORTED_PREFIX_EXTENSION]?.data;
+  const source = data && typeof data === 'object' && !Array.isArray(data) && typeof data.source === 'string' ? data.source : null;
+  return {
+    startingMoves: checkpoint.rules.moves.slice(0, count).map((move) => ({
+      from: move.from as Square, to: move.to as Square,
+      ...(move.promotion === null ? {} : { promotion: move.promotion as Promotion }),
+    })),
+    ...(source === null ? {} : { startingMovesSource: source }),
+  };
+}
+
 export function createRestartSetup(source: ControllerSnapshotV1): GameControllerSetupV1 {
   const checkpoint = source.checkpoint;
   if (checkpoint.selections.players.white.kind === 'human' && checkpoint.selections.players.black.kind === 'human') {
@@ -3924,6 +4035,7 @@ export function createRestartSetup(source: ControllerSnapshotV1): GameController
       namespace: structuredClone(checkpoint.namespace),
       ownershipEpoch: checkpoint.ownershipEpoch,
       startingFen: checkpoint.rules.startingFen,
+      ...importedStartingSetup(checkpoint),
       timeControl: { ...checkpoint.clocks.timeControl },
     };
   }
@@ -3937,6 +4049,7 @@ export function createRestartSetup(source: ControllerSnapshotV1): GameController
     namespace: structuredClone(checkpoint.namespace),
     ownershipEpoch: checkpoint.ownershipEpoch,
     startingFen: checkpoint.rules.startingFen,
+    ...importedStartingSetup(checkpoint),
     timeControl: { ...checkpoint.clocks.timeControl },
   };
 }

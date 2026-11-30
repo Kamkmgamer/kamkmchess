@@ -4,7 +4,8 @@
   "buildCommand": "pnpm run build",
   "outputDirectory": "dist",
   "functions": {
-    "api/provider-relay.ts": { "maxDuration": 300, "supportsCancellation": true }
+    "api/provider-relay.ts": { "maxDuration": 300, "supportsCancellation": true },
+    "api/game-import.ts": { "maxDuration": 60 }
   },
   "rewrites": [
     { "source": "/v1/:path*", "destination": "https://api.chess.khalil.mageed.net/v1/:path*" },

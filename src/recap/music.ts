@@ -1,3 +1,4 @@
+import { reachesResult } from './timeline.js';
 import type { RecapTimeline } from './timeline.js';
 
 export interface MusicNote { readonly start: number; readonly duration: number; readonly hz: number; readonly gain: number; readonly voice: 'sine' | 'triangle' }
@@ -25,7 +26,9 @@ export function musicScore(timeline: RecapTimeline): readonly MusicNote[] {
     add(strong ? 81 : 76, scene.start + (scene.jump ? 0.65 : 0.3), 0.09, strong ? 0.04 : 0.018, 'triangle');
   }
   const end = timeline.scenes.at(-1)!.start;
-  const ending = timeline.review.replay.result.winner === 'draw' ? [60, 64] : [60, 64, 67, 72];
+  const result = timeline.review.replay.result;
+  // A decided game resolves; a draw or a recap that stops mid-game stays open.
+  const ending = !reachesResult(timeline) ? [60, 67] : result.kind === 'final' && result.winner === 'draw' ? [60, 64] : [60, 64, 67, 72];
   ending.forEach((midi, index) => add(midi, end + index * beat, 1.4, 0.045, 'triangle'));
   return notes;
 }

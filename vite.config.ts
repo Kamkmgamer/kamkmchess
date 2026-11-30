@@ -3,12 +3,15 @@ import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
 import { readPublicConfig } from './src/public-config.js';
 import { createProviderRelay } from './server/provider-relay.js';
+import { createGameImport } from './server/game-import.js';
 import type { Connect } from 'vite';
 
 function providerRelay() {
   const handler = createProviderRelay();
+  const gameImport = createGameImport();
   const configure = (server: { middlewares: Connect.Server }) => {
     server.middlewares.use('/api/provider-relay', handler);
+    server.middlewares.use('/api/game-import', gameImport);
   };
   return { name: 'provider-relay', configureServer: configure, configurePreviewServer: configure };
 }

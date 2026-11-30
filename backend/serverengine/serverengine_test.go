@@ -2,6 +2,8 @@ package serverengine
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -10,8 +12,16 @@ import (
 )
 
 type fakeMatches struct {
-	match    online.Match
-	executed []online.Command
+	match       online.Match
+	executed    []online.Command
+	validateErr error
+	validated   []online.CreateMatchSetup
+	created     []online.CreateMatchSetup
+}
+
+func (f *fakeMatches) ValidateSetup(_ context.Context, setup online.CreateMatchSetup) error {
+	f.validated = append(f.validated, setup)
+	return f.validateErr
 }
 
 func (f *fakeMatches) GetMatch(context.Context, string) (online.Match, error) { return f.match, nil }
@@ -25,8 +35,9 @@ func (f *fakeMatches) Execute(_ context.Context, _ online.ParticipantRef, cmd on
 	return online.CommandResult{}, nil
 }
 
-func (f *fakeMatches) CreateAllocatedMatch(context.Context, online.ParticipantRef, online.CreateMatchSetup, string) (online.CommandResult, error) {
-	return online.CommandResult{}, nil
+func (f *fakeMatches) CreateAllocatedMatch(_ context.Context, _ online.ParticipantRef, setup online.CreateMatchSetup, _ string) (online.CommandResult, error) {
+	f.created = append(f.created, setup)
+	return online.CommandResult{Receipt: online.Receipt{MatchID: f.match.MatchID}}, nil
 }
 
 type fakeCredentials struct{ now time.Time }
@@ -100,5 +111,60 @@ func TestPlayNeverCancelsAStartedGame(t *testing.T) {
 	}
 	if len(matches.executed) != 0 {
 		t.Fatalf("a started game was cancelled: %+v", matches.executed)
+	}
+}
+
+func createFixture(t *testing.T, matches *fakeMatches) *Service {
+	t.Helper()
+	now := time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
+	s, err := New(Options{Matches: matches, Credentials: fakeCredentials{now: now}, Mover: &fakeMover{}, ActiveSeats: func(context.Context, int) ([]SeatRef, error) { return nil, nil }, Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func createRequest(fen string, imported *online.MatchImport) MatchRequest {
+	label := "Agent"
+	return MatchRequest{
+		Actor:       online.ParticipantRef{Kind: online.ParticipantGuest, ID: "mcp-agent:a"},
+		Opponent:    online.CreateSeat{Participant: online.ParticipantRef{Kind: online.ParticipantGuest, ID: "mcp-agent:a"}, PublicLabel: "Agent", Control: online.SeatControl{Kind: online.ControlAgent, ModelLabel: &label}},
+		EngineSeat:  online.SeatBlack,
+		TimeControl: online.TimeControl{StartingTimeMs: 60_000},
+		Think:       time.Second,
+		StartingFEN: fen,
+		Import:      imported,
+		OperationID: "mcp-operation-0001",
+	}
+}
+
+// The imported opening travels with the setup, and the rules process checks
+// the starting position before the match is created.
+func TestCreateMatchValidatesAndStoresTheImportedOpening(t *testing.T) {
+	matches := &fakeMatches{match: online.Match{MatchID: "match-0003"}}
+	imported := &online.MatchImport{SourceFEN: StandardStartingPosition, MovesSAN: []string{"e4", "e5"}}
+	afterE4E5 := "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2"
+	if _, err := createFixture(t, matches).CreateMatch(context.Background(), createRequest(afterE4E5, imported)); err != nil {
+		t.Fatal(err)
+	}
+	if len(matches.validated) != 1 || matches.validated[0].StartingFEN != afterE4E5 {
+		t.Fatalf("the setup was not validated: %+v", matches.validated)
+	}
+	if len(matches.created) != 1 || matches.created[0].Import != imported || matches.created[0].StartingFEN != afterE4E5 {
+		t.Fatalf("the imported opening was not passed to the writer: %+v", matches.created)
+	}
+}
+
+// A position the rules process refuses, such as a checkmate, never becomes a
+// match.
+func TestCreateMatchRefusesAFinishedStartingPosition(t *testing.T) {
+	matches := &fakeMatches{match: online.Match{MatchID: "match-0004"}, validateErr: fmt.Errorf("%w: %w", online.ErrInvalidContract, online.ErrActionNotAllowed)}
+	foolsMate := "rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3"
+	_, err := createFixture(t, matches).CreateMatch(context.Background(), createRequest(foolsMate, nil))
+	if !errors.Is(err, online.ErrActionNotAllowed) {
+		t.Fatalf("err = %v, want the finished position refusal", err)
+	}
+	if len(matches.created) != 0 {
+		t.Fatalf("a finished position created a match: %+v", matches.created)
 	}
 }

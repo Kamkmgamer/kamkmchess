@@ -191,3 +191,26 @@ describe('hosted game sessions', () => {
     unsubscribe();
   });
 });
+
+describe('hosted games continued from an import', () => {
+  const RUY = 'r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3';
+  it('puts the imported moves in front of the live moves', async () => {
+    const { replayWatch } = await import('./hosted-session.js');
+    const replay = replayWatch({ startingFen: RUY, fen: 'r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4', moves: ['a6'],
+      importedPrefix: { startingFen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5'] } });
+    expect(replay?.moves.map(move => move.san)).toEqual(['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6']);
+    expect(replay?.importedCount).toBe(5);
+    expect(replay?.appliedCount).toBe(1);
+    expect(new Set(replay?.moves.map(move => move.moveId)).size).toBe(6);
+  });
+  it('replays a custom start without an import, and drops an import that does not lead there', async () => {
+    const { replayWatch } = await import('./hosted-session.js');
+    const live = replayWatch({ startingFen: RUY, fen: 'r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4', moves: ['a6'] });
+    expect(live?.startingFen).toBe(RUY);
+    expect(live?.moves).toHaveLength(1);
+    const mismatched = replayWatch({ startingFen: RUY, fen: 'r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4', moves: ['a6'],
+      importedPrefix: { startingFen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', moves: ['d4'] } });
+    expect(mismatched?.importedCount).toBe(0);
+    expect(mismatched?.moves.map(move => move.san)).toEqual(['a6']);
+  });
+});

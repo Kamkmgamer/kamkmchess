@@ -22,6 +22,9 @@ export interface LocalGameOptions {
   readonly humanSide?: HumanSideChoice;
   readonly modelSelection?: ModelSelection;
   readonly startingFen?: string;
+  /** Moves already played from `startingFen`, such as an imported game's opening. */
+  readonly startingMoves?: GameControllerSetupV1['startingMoves'];
+  readonly startingMovesSource?: string;
   readonly startingTimeMinutes?: number;
   readonly incrementSeconds?: number;
 }
@@ -299,6 +302,10 @@ export class MatchComposition {
       namespace: this.namespace,
       ownershipEpoch: 0,
       ...(options.startingFen === undefined ? {} : { startingFen: options.startingFen }),
+      ...(options.startingMoves === undefined || options.startingMoves.length === 0 ? {} : {
+        startingMoves: options.startingMoves,
+        ...(options.startingMovesSource === undefined ? {} : { startingMovesSource: options.startingMovesSource }),
+      }),
       timeControl: {
         startingTimeMs: startingTimeMinutes * 60_000,
         incrementMs: incrementSeconds * 1_000,
