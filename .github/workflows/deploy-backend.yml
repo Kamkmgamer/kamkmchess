@@ -21,6 +21,8 @@ on:
       - 'package.json'
       - 'pnpm-lock.yaml'
       - 'deploy/api.Dockerfile'
+      - 'deploy/cd-target.sh'
+      - 'deploy/runtime-grants.policy.json'
 
 permissions:
   contents: read
@@ -65,7 +67,8 @@ jobs:
           cp build/rules-worker/worker.mjs build/rules-worker/LICENSE.txt build/rules-worker/THIRD_PARTY_NOTICES.txt release/rules-worker/
           cp deploy/cd-target.sh release/cd-target.sh
           cp deploy/api.Dockerfile release/api.Dockerfile
-          tar -C release -czf release.tar.gz cd-target.sh api.Dockerfile bin/kamkmchess-api bin/kamkmchess-migrate bin/khabackup bin/khasuspend rules-worker/worker.mjs rules-worker/LICENSE.txt rules-worker/THIRD_PARTY_NOTICES.txt
+          cp deploy/runtime-grants.policy.json release/runtime-grants.policy.json
+          tar -C release -czf release.tar.gz cd-target.sh api.Dockerfile runtime-grants.policy.json bin/kamkmchess-api bin/kamkmchess-migrate bin/khabackup bin/khasuspend rules-worker/worker.mjs rules-worker/LICENSE.txt rules-worker/THIRD_PARTY_NOTICES.txt
       - name: Deploy to target
         env:
           DEPLOY_KEY: ${{ secrets.KAMKM_TARGET_DEPLOY_KEY }}

@@ -144,6 +144,11 @@ an offsite copy must be configured separately. Changes to the restricted
 source or CI entry-point scripts require updating their installed copies on
 the corresponding host before using the new version.
 
+The runtime grant policy (`runtime-grants.policy.json`) ships inside every
+release, and `cd-target.sh` installs it before `provision-runtime.py` applies
+it, so a migration that adds a table always deploys with its grant. Do not
+edit the installed copy on the host; the next deployment replaces it.
+
 The public DNS zone remains managed by the existing nameservers. After its API
 A record changes, `kamkmchess-retire.timer` waits at least five hours for the
 previous four-hour DNS TTL. It checks the target certificate, DNS, HTTPS and
