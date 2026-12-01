@@ -16,11 +16,16 @@ cat > "$release/input.tar.gz"
 python3 - "$release" <<'PY'
 import pathlib, sys, tarfile
 root = pathlib.Path(sys.argv[1])
-allowed = {'cd-target.sh', 'api.Dockerfile', *(f'bin/{name}' for name in ('kamkmchess-api', 'kamkmchess-migrate', 'khabackup', 'khasuspend')),
-           *(f'rules-worker/{name}' for name in ('worker.mjs', 'LICENSE.txt', 'THIRD_PARTY_NOTICES.txt'))}
+required = {'cd-target.sh', 'api.Dockerfile', *(f'bin/{name}' for name in ('kamkmchess-api', 'kamkmchess-migrate', 'khabackup', 'khasuspend')),
+            *(f'rules-worker/{name}' for name in ('worker.mjs', 'LICENSE.txt', 'THIRD_PARTY_NOTICES.txt'))}
+# The runtime grant policy travels with each release, so the grants always match
+# the migrations of the binary being deployed. Releases built before it was
+# shipped still validate; cd-target.sh decides whether it is required.
+optional = {'runtime-grants.policy.json'}
 with tarfile.open(root / 'input.tar.gz', 'r:gz') as archive:
     members = archive.getmembers()
-    if len(members) != len(allowed) or {m.name for m in members} != allowed or any(not m.isfile() or m.size > 100_000_000 for m in members):
+    names = [m.name for m in members]
+    if len(names) != len(set(names)) or not required <= set(names) <= required | optional or any(not m.isfile() or m.size > 100_000_000 for m in members):
         raise SystemExit('Invalid release archive')
     for member in members:
         dest = root / member.name

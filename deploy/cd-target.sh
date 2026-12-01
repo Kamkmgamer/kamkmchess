@@ -18,7 +18,14 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# The release carries the runtime grant policy for its own migrations. An
+# installed copy that lagged a migration left the runtime role without access
+# to the new table, and every match load failed. Check it before anything stops.
+test -f "$release/runtime-grants.policy.json"
+python3 -c 'import json, sys; policy = json.load(open(sys.argv[1])); assert policy["role"] == "kamkmchess_runtime" and policy["privileges"]' "$release/runtime-grants.policy.json"
+
 if [ "$first" -eq 0 ]; then ./backup.sh; fi
+install -m 644 "$release/runtime-grants.policy.json" runtime-grants.policy.json
 test -f "$release/api.Dockerfile"
 install -m 644 "$release/api.Dockerfile" api.Dockerfile
 for file in kamkmchess-api kamkmchess-migrate khabackup khasuspend; do
