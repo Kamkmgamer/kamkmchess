@@ -78,6 +78,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.watch(w, r)
 		return
 	}
+	if r.Method == http.MethodPost && r.URL.Query().Has("watch") && r.URL.Query().Has("interaction") {
+		s.postSpectatorInteraction(w, r)
+		return
+	}
 	switch r.Method {
 	case http.MethodPost:
 	case http.MethodDelete:

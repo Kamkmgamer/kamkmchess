@@ -9,7 +9,7 @@ import type { AppliedMoveV1, GameResultV1, PlayerSelectionV1 } from '../storage/
 import type { FinalResultReasonV1 } from '../storage/types.js';
 import type { ClockReading, ClockSide } from '../clocks/index.js';
 import { parseCoordinateMove } from '../moves/index.js';
-import type { HostedGameMeta, LocalGameSession } from '../ui/match-composition.js';
+import type { HostedGameMeta, HostedSpectatorEvent, LocalGameSession } from '../ui/match-composition.js';
 import { ChessMcpClient, remoteEndpoint } from './remote.js';
 
 const POLL_MS = 1000;
@@ -32,7 +32,28 @@ interface WatchBoard {
   result: { kind?: string; winner?: string | null; reason?: string } | null;
   /** Conditional pre-moves a remote agent has armed, when the server exposes them. */
   premoves?: { white: ArmedPremoveNodeV1[] | null; black: ArmedPremoveNodeV1[] | null } | null;
+  /** Live spectators and their recent public interactions, when the server exposes them. */
+  viewers?: number;
+  interactions?: HostedSpectatorEvent[];
   watch_url: string;
+}
+
+/** The random, per-tab spectator token the server uses only for liveness. */
+function spectatorViewerId(): string {
+  const fallback = () => {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+    return `viewer-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  };
+  try {
+    const key = 'kamkmchess.spectator-viewer';
+    const existing = window.sessionStorage.getItem(key);
+    if (existing && /^[A-Za-z0-9_-]{8,80}$/.test(existing)) return existing;
+    const created = fallback();
+    window.sessionStorage.setItem(key, created);
+    return created;
+  } catch {
+    return fallback();
+  }
 }
 
 /** The backend's win vocabulary, narrowed to what the play screen words. */
@@ -131,6 +152,7 @@ function armedFromWatch(position: Position, nodes: readonly ArmedPremoveNodeV1[]
 export class HostedGameController implements GameController {
   private readonly listeners = new Set<(snapshot: ControllerSnapshotV1) => void>();
   private readonly client = new ChessMcpClient();
+  private readonly viewerId = spectatorViewerId();
   private board: WatchBoard | null = null;
   private replay: Replay | null = null;
   private joining = false;
@@ -170,7 +192,7 @@ export class HostedGameController implements GameController {
   private async poll(): Promise<void> {
     if (this.stopped) return;
     try {
-      const response = await fetch(`${remoteEndpoint}?watch=${encodeURIComponent(this.watchId)}`, { credentials: 'omit', cache: 'no-store' });
+      const response = await fetch(`${remoteEndpoint}?watch=${encodeURIComponent(this.watchId)}&viewer=${encodeURIComponent(this.viewerId)}`, { credentials: 'omit', cache: 'no-store' });
       if (!response.ok) throw new Error('This hosted game is unavailable.');
       const board = await response.json() as WatchBoard;
       // The anchor is the instant the payload was adopted: the server already
@@ -398,6 +420,27 @@ export class HostedGameController implements GameController {
     return { kind: 'rejected', reason: 'not-actionable', snapshot: current };
   }
 
+  /** Sends one public spectator interaction and adopts the server's fresh spectator state. */
+  private async postSpectatorInteraction(kind: 'message' | 'reaction', name: string, text = '', emoji = ''): Promise<void> {
+    const response = await fetch(`${remoteEndpoint}?watch=${encodeURIComponent(this.watchId)}&interaction=1`, {
+      method: 'POST', credentials: 'omit', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ viewer: this.viewerId, kind, name, text, emoji }),
+    });
+    if (!response.ok) {
+      if (response.status === 429) throw new Error('Slow down before sending another message.');
+      if (response.status === 404) throw new Error('This hosted game is unavailable.');
+      throw new Error('The spectator interaction could not be sent.');
+    }
+    const body = await response.json() as { viewers?: number; interactions?: HostedSpectatorEvent[] };
+    if (this.board) {
+      const next: WatchBoard = { ...this.board };
+      if (typeof body.viewers === 'number') next.viewers = body.viewers;
+      if (Array.isArray(body.interactions)) next.interactions = body.interactions;
+      this.board = next;
+    }
+    this.publish();
+  }
+
   /** The interface's direct declaration entry point; the seat's own side resigns. */
   async declareResult(_fence: ControllerFenceV1, declaration: { kind: 'draw' } | { kind: 'resignation'; side: ClockSide }): Promise<GameControllerIntentResultV1> {
     return this.dispatch({ schemaVersion: 1, kind: 'declare-result', fence: this.snapshot().fence, declaration });
@@ -438,6 +481,10 @@ export class HostedGameController implements GameController {
       })(),
       joinSeat: name => this.joinSeat(name),
       playerControl: side => this.board?.controls?.[side] ?? null,
+      spectatorCount: () => this.board?.viewers ?? 0,
+      spectatorEvents: () => this.board?.interactions ?? [],
+      postSpectatorMessage: (name, text) => this.postSpectatorInteraction('message', name, text),
+      postSpectatorReaction: (name, emoji) => this.postSpectatorInteraction('reaction', name, '', emoji),
       connectionError: () => this.connectionError,
     };
   }

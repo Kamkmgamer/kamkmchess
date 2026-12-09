@@ -83,6 +83,7 @@ import { usePieceStyle } from './use-piece-style.js';
 import { useBoardStyle } from './use-board-style.js';
 import { SettingsPage } from './SettingsPage.js';
 import { CopyButton } from './copy-button.js';
+import { SpectatorPanel } from './SpectatorPanel.js';
 import { createAccountControls } from '../accounts/account-controls.js';
 import { publicConfig } from '../public-config.js';
 import { conciseError, conciseTurnError } from './concise-error.js';
@@ -1469,6 +1470,7 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
               <CopyButton key={color} label={`Copy ${color} invite`} value={seatPrompt(url)} />)}
           </div>}
           {hostedGame.connectionError() && <p className="status-detail" role="alert">{hostedGame.connectionError()}</p>}
+          <SpectatorPanel hosted={hostedGame} defaultName={clerkUser ? clerkUser.username || clerkUser.name : hostedPlayerName} />
         </nav>}
         <nav hidden={setupOpen} className="board-tools" aria-label="Board tools"><IconButton icon="flip" label="Flip board" onClick={() => setOrientation(side => side === 'white' ? 'black' : 'white')} />
           <ScreenshotButton target={boardPanel} />

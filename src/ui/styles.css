@@ -578,3 +578,10 @@ input, textarea { caret-color: var(--green); }
 .hosted-game { display: grid; gap: 10px; padding-top: 12px; border-top: 1px solid var(--edge); }
 .hosted-game .button-row { flex-wrap: wrap; }
 .hosted-game .status-detail { margin: 0; }
+.spectator-panel { display: grid; gap: 8px; }
+.spectator-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.spectator-heading h3 { margin: 0; font-size: 1rem; }
+.spectator-feed { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 180px; overflow-y: auto; overflow-wrap: anywhere; }
+.spectator-reactions { display: flex; flex-wrap: wrap; gap: 4px; }
+.spectator-form { display: grid; gap: 6px; }
+.spectator-form input { width: 100%; }

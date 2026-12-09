@@ -101,10 +101,12 @@ type Options struct {
 
 // Server is the remote MCP endpoint.
 type Server struct {
-	options  Options
-	sessions *sessionStore
-	starts   *ratelimit.Limiter
-	premoves *premoveRegistry
+	options          Options
+	sessions         *sessionStore
+	starts           *ratelimit.Limiter
+	interactionPosts *ratelimit.Limiter
+	premoves         *premoveRegistry
+	spectators       *spectatorStore
 }
 
 // New returns the endpoint. Every dependency is required.
@@ -131,10 +133,12 @@ func New(options Options) (*Server, error) {
 		options.Now = time.Now
 	}
 	return &Server{
-		options:  options,
-		sessions: newSessionStore(options.MaxSessions, 2*time.Hour, options.Now),
-		starts:   ratelimit.New(options.StartsPerHour, time.Hour, options.Now),
-		premoves: newPremoveRegistry(),
+		options:          options,
+		sessions:         newSessionStore(options.MaxSessions, 2*time.Hour, options.Now),
+		starts:           ratelimit.New(options.StartsPerHour, time.Hour, options.Now),
+		interactionPosts: ratelimit.New(30, time.Minute, options.Now),
+		premoves:         newPremoveRegistry(),
+		spectators:       newSpectatorStore(options.Now),
 	}, nil
 }
 

@@ -52,6 +52,16 @@ export interface LocalGameSession {
   readonly hosted?: HostedGameMeta;
 }
 
+/** One anonymous spectator chat message or emoji reaction on a hosted game. */
+export interface HostedSpectatorEvent {
+  readonly id: string;
+  readonly kind: 'message' | 'reaction';
+  readonly name: string;
+  readonly text?: string;
+  readonly emoji?: string;
+  readonly createdAt: string;
+}
+
 export interface HostedGameMeta {
   /** The seat this address belongs to, seat token or not. */
   readonly side: 'white' | 'black';
@@ -64,6 +74,14 @@ export interface HostedGameMeta {
   /** Joins the invited seat, so this browser plays it. */
   joinSeat(name: string): Promise<void>;
   playerControl(side: 'white' | 'black'): string | null;
+  /** The live spectator count the server currently sees. */
+  spectatorCount(): number;
+  /** The recent spectator chat and reaction events, oldest first. */
+  spectatorEvents(): readonly HostedSpectatorEvent[];
+  /** Sends one spectator chat message. */
+  postSpectatorMessage(name: string, text: string): Promise<void>;
+  /** Sends one emoji reaction. */
+  postSpectatorReaction(name: string, emoji: string): Promise<void>;
   /** The poll failure text, or null while the server connection is healthy. */
   connectionError(): string | null;
 }
