@@ -1,0 +1,40 @@
+/* Look changes: the new page opens as a circle from the press (view-transition.ts animates the clip). */
+:root[data-view-transition='reveal']::view-transition-old(root),
+:root[data-view-transition='reveal']::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+:root[data-view-transition='reveal']::view-transition-new(root) { z-index: 1; }
+
+/* The ring on the circle's edge: grows with it and fades as it lands. */
+.view-transition-ring {
+  position: fixed;
+  left: var(--ring-x);
+  top: var(--ring-y);
+  width: calc(2 * var(--ring-r));
+  height: calc(2 * var(--ring-r));
+  margin: calc(-1 * var(--ring-r)) 0 0 calc(-1 * var(--ring-r));
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgb(255 255 255 / 70%);
+  pointer-events: none;
+  z-index: 2147483647;
+  view-transition-name: kc-reveal-ring;
+  animation: view-transition-ring 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes view-transition-ring {
+  from { transform: scale(0); opacity: 1; }
+  to { transform: scale(1); opacity: 0; }
+}
+::view-transition-group(kc-reveal-ring) { z-index: 2; animation: none; }
+::view-transition-new(kc-reveal-ring) { animation: none; }
+
+/* Opening Settings: the game board and the Preview board are one element. */
+:root[data-view-transition='board'] :is(.playing-board .board-frame, .settings-preview-board) { view-transition-name: kc-board; }
+::view-transition-group(kc-board) {
+  animation-duration: 460ms;
+  animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+}
+::view-transition-old(kc-board),
+::view-transition-new(kc-board) { height: 100%; object-fit: cover; }
+:root[data-view-transition='board']::view-transition-old(root),
+:root[data-view-transition='board']::view-transition-new(root) { animation-duration: 300ms; }
