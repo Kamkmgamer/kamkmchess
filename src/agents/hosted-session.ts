@@ -9,7 +9,7 @@ import type { AppliedMoveV1, GameResultV1, PlayerSelectionV1 } from '../storage/
 import type { FinalResultReasonV1 } from '../storage/types.js';
 import type { ClockReading, ClockSide } from '../clocks/index.js';
 import { parseCoordinateMove } from '../moves/index.js';
-import type { HostedGameMeta, HostedSpectatorEvent, LocalGameSession } from '../ui/match-composition.js';
+import type { HostedGameMeta, HostedSpectatorEvent, HostedSpectatorOutboxMessage, LocalGameSession } from '../ui/match-composition.js';
 import { ChessMcpClient, remoteEndpoint } from './remote.js';
 
 const POLL_MS = 1000;
@@ -36,6 +36,22 @@ interface WatchBoard {
   viewers?: number;
   interactions?: HostedSpectatorEvent[];
   watch_url: string;
+}
+
+/** The sequence number the server puts at the end of each spectator event id. */
+function interactionSequence(list: readonly HostedSpectatorEvent[] | undefined): number {
+  const last = list?.at(-1);
+  const match = last ? /-(\d+)$/.exec(last.id) : null;
+  return match ? Number(match[1]) : -1;
+}
+
+/**
+ * The fresher of two spectator lists. Event ids grow within a game, so an
+ * answer that arrives late with an older list keeps the current one.
+ */
+export function newerInteractions(current: readonly HostedSpectatorEvent[] | undefined, incoming: readonly HostedSpectatorEvent[] | undefined): HostedSpectatorEvent[] {
+  if (!incoming) return [...(current ?? [])];
+  return interactionSequence(incoming) >= interactionSequence(current) ? [...incoming] : [...(current ?? [])];
 }
 
 /** The random, per-tab spectator token the server uses only for liveness. */
@@ -153,6 +169,12 @@ export class HostedGameController implements GameController {
   private readonly listeners = new Set<(snapshot: ControllerSnapshotV1) => void>();
   private readonly client = new ChessMcpClient();
   private readonly viewerId = spectatorViewerId();
+  /** Server ids of the spectator events this tab sent, so the feed can mark them as yours. */
+  private readonly ownSpectatorIds = new Set<string>();
+  /** The outbox id each confirmed message had, so its row keeps one identity from pending to sent. */
+  private readonly spectatorKeys = new Map<string, string>();
+  private spectatorOutbox: readonly HostedSpectatorOutboxMessage[] = [];
+  private outboxSequence = 0;
   private board: WatchBoard | null = null;
   private replay: Replay | null = null;
   private joining = false;
@@ -208,7 +230,8 @@ export class HostedGameController implements GameController {
 
   /** Adopts a watch payload, replaying its SAN list into real coordinate moves. */
   private adopt(board: WatchBoard): void {
-    this.board = board;
+    // A poll that left before a post answered must not roll the chat back.
+    this.board = this.board ? { ...board, interactions: newerInteractions(this.board.interactions, board.interactions) } : board;
     if (!this.replay) {
       // A first sight either replays the whole game from its start (verified
       // against the payload FEN) or anchors on the position as seen.
@@ -421,23 +444,67 @@ export class HostedGameController implements GameController {
   }
 
   /** Sends one public spectator interaction and adopts the server's fresh spectator state. */
-  private async postSpectatorInteraction(kind: 'message' | 'reaction', name: string, text = '', emoji = ''): Promise<void> {
-    const response = await fetch(`${remoteEndpoint}?watch=${encodeURIComponent(this.watchId)}&interaction=1`, {
-      method: 'POST', credentials: 'omit', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ viewer: this.viewerId, kind, name, text, emoji }),
-    });
-    if (!response.ok) {
-      if (response.status === 429) throw new Error('Slow down before sending another message.');
-      if (response.status === 404) throw new Error('This hosted game is unavailable.');
-      throw new Error('The spectator interaction could not be sent.');
+  private async postSpectatorInteraction(kind: 'message' | 'reaction', name: string, text = '', emoji = ''): Promise<HostedSpectatorEvent | null> {
+    let response: Response;
+    try {
+      response = await fetch(`${remoteEndpoint}?watch=${encodeURIComponent(this.watchId)}&interaction=1`, {
+        method: 'POST', credentials: 'omit', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ viewer: this.viewerId, kind, name, text, emoji }),
+      });
+    } catch {
+      throw new Error('Not sent. Check your connection.');
     }
-    const body = await response.json() as { viewers?: number; interactions?: HostedSpectatorEvent[] };
+    if (!response.ok) {
+      if (response.status === 429) throw new Error('Slow down a moment, then try again.');
+      if (response.status === 404) throw new Error('This hosted game is unavailable.');
+      throw new Error('Not sent. Try again.');
+    }
+    const body = await response.json() as { event?: HostedSpectatorEvent; viewers?: number; interactions?: HostedSpectatorEvent[] };
+    // The echo is ours before anyone renders it, so it never shows as a stranger's.
+    if (body.event?.id) this.ownSpectatorIds.add(body.event.id);
     if (this.board) {
       const next: WatchBoard = { ...this.board };
       if (typeof body.viewers === 'number') next.viewers = body.viewers;
-      if (Array.isArray(body.interactions)) next.interactions = body.interactions;
+      if (Array.isArray(body.interactions)) next.interactions = newerInteractions(this.board.interactions, body.interactions);
       this.board = next;
     }
+    return body.event ?? null;
+  }
+
+  /**
+   * Sends one chat message. It shows at once as pending in this tab's outbox,
+   * then gives way to the server's copy in the same publish that adopts it, so
+   * the feed never shows the message twice or not at all.
+   */
+  private async sendSpectatorMessage(name: string, text: string, retryOf?: string): Promise<void> {
+    const id = retryOf ?? `local-${++this.outboxSequence}`;
+    const pending: HostedSpectatorOutboxMessage = { id, name, text, createdAt: new Date().toISOString(), state: 'pending' };
+    this.spectatorOutbox = retryOf ? this.spectatorOutbox.map(item => item.id === id ? pending : item) : [...this.spectatorOutbox, pending];
+    this.publish();
+    try {
+      const sent = await this.postSpectatorInteraction('message', name, text);
+      if (sent) this.spectatorKeys.set(sent.id, id);
+      this.spectatorOutbox = this.spectatorOutbox.filter(item => item.id !== id);
+      this.publish();
+    } catch (error) {
+      this.spectatorOutbox = this.spectatorOutbox.map(item => item.id === id ? { ...item, state: 'failed' } : item);
+      this.publish();
+      throw error;
+    }
+  }
+
+  private async retrySpectatorMessage(id: string): Promise<void> {
+    const failed = this.spectatorOutbox.find(item => item.id === id && item.state === 'failed');
+    if (failed) await this.sendSpectatorMessage(failed.name, failed.text, id);
+  }
+
+  private discardSpectatorMessage(id: string): void {
+    this.spectatorOutbox = this.spectatorOutbox.filter(item => item.id !== id);
+    this.publish();
+  }
+
+  private async sendSpectatorReaction(name: string, emoji: string): Promise<void> {
+    await this.postSpectatorInteraction('reaction', name, '', emoji);
     this.publish();
   }
 
@@ -483,8 +550,13 @@ export class HostedGameController implements GameController {
       playerControl: side => this.board?.controls?.[side] ?? null,
       spectatorCount: () => this.board?.viewers ?? 0,
       spectatorEvents: () => this.board?.interactions ?? [],
-      postSpectatorMessage: (name, text) => this.postSpectatorInteraction('message', name, text),
-      postSpectatorReaction: (name, emoji) => this.postSpectatorInteraction('reaction', name, '', emoji),
+      spectatorOutbox: () => this.spectatorOutbox,
+      isOwnSpectatorEvent: id => this.ownSpectatorIds.has(id),
+      spectatorEventKey: id => this.spectatorKeys.get(id) ?? id,
+      postSpectatorMessage: (name, text) => this.sendSpectatorMessage(name, text),
+      retrySpectatorMessage: id => this.retrySpectatorMessage(id),
+      discardSpectatorMessage: id => this.discardSpectatorMessage(id),
+      postSpectatorReaction: (name, emoji) => this.sendSpectatorReaction(name, emoji),
       connectionError: () => this.connectionError,
     };
   }

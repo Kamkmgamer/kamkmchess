@@ -83,7 +83,9 @@ import { usePieceStyle } from './use-piece-style.js';
 import { useBoardStyle } from './use-board-style.js';
 import { SettingsPage } from './SettingsPage.js';
 import { CopyButton } from './copy-button.js';
-import { SpectatorPanel } from './SpectatorPanel.js';
+import { ReactionStage, SpectatorPanel } from './SpectatorPanel.js';
+import { useUnreadSpectatorMessages } from './spectator-unread.js';
+import { accountChatName } from './spectator-feed.js';
 import { createAccountControls } from '../accounts/account-controls.js';
 import { publicConfig } from '../public-config.js';
 import { conciseError, conciseTurnError } from './concise-error.js';
@@ -224,6 +226,7 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
   const [generationJournal, setGenerationJournal] = useState<GenerationJournalV1 | null>(null);
   const [journalRefresh, setJournalRefresh] = useState(0);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
+  const [sidebarTab, setSidebarTab] = useState<'moves' | 'chat'>('moves');
   /** The finished game this browser reported to the agent leaderboard, if it did. */
   const [agentReport, setAgentReport] = useState<{ gameId: string; sent: boolean } | null>(null);
   /** The engine seat's realized think times of one game, accumulated while it moved, for the browser-board report. */
@@ -1101,6 +1104,9 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
   // gated on it, because hosted turns belong to the external agents.
   const hostedGame = session.hosted ?? null;
   const seatJoined = hostedGame !== null && (players.white.kind === 'human' || players.black.kind === 'human');
+  // A hosted game's sidebar switches between its moves and its spectator chat.
+  const chatOpen = hostedGame !== null && sidebarTab === 'chat';
+  const unreadChat = useUnreadSpectatorMessages(hostedGame, chatOpen);
   const hostedWaiting = hostedGame !== null && snapshot.checkpoint.result.kind === 'unresolved' &&
     snapshot.checkpoint.clocks.activeSide === null && snapshot.clockReading === null;
   // Local games let either clock be topped up while the game runs and no request is mid-flight.
@@ -1164,7 +1170,7 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
     const player = snapshot.checkpoint.selections.players[side];
     if (player.kind === 'human') {
       // The seat this browser plays in a hosted game reads as its owner.
-      if (hostedGame && seatJoined && side === hostedGame.side) return hostedPlayerName.trim() || clerkUser?.username || clerkUser?.name || 'Guest';
+      if (hostedGame && seatJoined && side === hostedGame.side) return hostedPlayerName.trim() || accountChatName(clerkUser) || 'Guest';
       if (!hostedGame && clerkUser && players[side === 'white' ? 'black' : 'white'].kind !== 'human') return clerkUser.name;
       return side === 'white' ? 'White' : 'Black';
     }
@@ -1424,6 +1430,7 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
           {showEvaluation && <EvaluationBar key={session.gameId} orientation={orientation} startingFen={snapshot.checkpoint.rules.startingFen}
             moves={snapshot.checkpoint.rules.moves.slice(0, history.ply).map(move => `${move.from}${move.to}${move.promotion ?? ''}`).join(' ')} />}
           <ChessBoard orientation={orientation} model={{ position: snapshot.position, identity: boardIdentity }} disabled={disabled} visible={!focusPage} onMove={attemptBoardMove} view={history} premoveColor={premoveColor} allowPremove={allowPremove} />
+          {hostedGame && <ReactionStage hosted={hostedGame} />}
           {armedPremoveNotice && <p className="premove-plan" role="status">{armedPremoveNotice}</p>}
           {promotion && <section className="promotion-panel" aria-label="Promotion"><div className="promotion-options">{PROMOTIONS.map(piece => <button className="button quiet" type="button" key={piece.value} aria-label={piece.label} autoFocus={piece.value === 'q'} onClick={() => selectPromotion(piece.value)}><img alt="" width="36" height="36" src={pieceImage(snapshot.position.sideToMove, piece.value, pieceStyle)} /></button>)}<IconButton icon="close" label="Cancel promotion" onClick={() => setPromotion(null)} /></div></section>}
         </div>
@@ -1432,10 +1439,25 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
         {finalResult && <GameResultCard result={finalResult} onNewGame={() => openSetup()} onMakeVideo={() => makeRecap('video')} onReview={() => makeRecap('review')}
           {...(agentReportOffer ? { onReport: reportAgentResult, reported: agentReport?.sent === true && agentReport.gameId === agentReportOffer.clientGameId } : {})} />}
         {recapError && <p role="alert">{recapError}</p>}
-        <div className="moves-heading"><h2 id="moves-title">Moves</h2><span className="count" aria-label={`Move ${history.ply} of ${history.count}`}>{history.ply}/{history.count}</span>
+        <div className="moves-heading">{hostedGame
+          ? <div className="sidebar-tabs" role="tablist" aria-label="Sidebar">
+              <button type="button" role="tab" id="moves-tab" aria-selected={!chatOpen} aria-controls="move-list-panel" onClick={() => setSidebarTab('moves')}><span id="moves-title">Moves</span></button>
+              <button type="button" role="tab" id="chat-tab" aria-selected={chatOpen} aria-controls="chat-panel" onClick={() => setSidebarTab('chat')}
+                aria-label={unreadChat > 0 ? `Chat, ${unreadChat} new` : 'Chat'}>Chat{unreadChat > 0 && <span className="tab-unread" aria-hidden="true">{unreadChat > 9 ? '9+' : unreadChat}</span>}</button>
+            </div>
+          : <h2 id="moves-title">Moves</h2>}<span className="count" hidden={chatOpen} aria-label={`Move ${history.ply} of ${history.count}`}>{history.ply}/{history.count}</span>
           <span className="mobile-board-return"><IconButton icon="board" label="Show board" aria-controls="board" onClick={() => { boardPanel.current?.focus({ preventScroll: true }); boardPanel.current?.scrollIntoView({ block: 'start' }); }} /></span>
         </div>
-        <MoveList moves={snapshot.checkpoint.rules.moves} selectedPly={history.ply} visible={!focusPage} onSelect={history.select} />
+        {hostedGame
+          ? <>
+              <div className="sidebar-tab-panel" role="tabpanel" id="move-list-panel" aria-labelledby="moves-tab" hidden={chatOpen}>
+                <MoveList moves={snapshot.checkpoint.rules.moves} selectedPly={history.ply} visible={!focusPage && !chatOpen} onSelect={history.select} />
+              </div>
+              <div className="sidebar-tab-panel" role="tabpanel" id="chat-panel" aria-labelledby="chat-tab" hidden={!chatOpen}>
+                <SpectatorPanel hosted={hostedGame} hidden={!chatOpen} defaultName={hostedPlayerName} accountName={accountChatName(clerkUser)} />
+              </div>
+            </>
+          : <MoveList moves={snapshot.checkpoint.rules.moves} selectedPly={history.ply} visible={!focusPage} onSelect={history.select} />}
         <div className="match-status" data-tone={finalResult?.tone} data-generation={generationState}
           data-turn={!final && !history.reviewing ? snapshot.position.sideToMove : undefined}
           data-check={!final && !history.reviewing && checkColor !== undefined ? 'true' : undefined}
@@ -1455,9 +1477,9 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
             {practiceOffered && !spectator && !Object.values(players).some(isEngineSelection) && Object.values(players).some(player => player.kind === 'model') && <IconButton icon="play" label="Start practice from this position" disabled={working} onClick={() => void beginPractice()} />}
           </div>
         </div>
-        {hostedGame && <nav hidden={setupOpen} className="hosted-game" aria-label="Hosted game">
+        {hostedGame && ((!seatJoined && hostedGame.hasSeat) || hostedWaiting || hostedGame.connectionError()) && <nav hidden={setupOpen} className="hosted-game" aria-label="Hosted game">
           {!seatJoined && hostedGame.hasSeat && <>{!clerkUser && <label>Player name <input value={hostedPlayerName} onChange={event => setHostedPlayerName(event.target.value)} placeholder="Guest" maxLength={40} /></label>}<button className="button primary" type="button" disabled={working || account.status === 'loading'}
-            onClick={() => { const playerName = clerkUser ? clerkUser.username || clerkUser.name : hostedPlayerName.trim() || 'Guest'; void hostedGame.joinSeat(playerName).then(() => {
+            onClick={() => { const playerName = (clerkUser ? accountChatName(clerkUser) : hostedPlayerName.trim()) || 'Guest'; void hostedGame.joinSeat(playerName).then(() => {
               setHostedPlayerName(playerName);
               // The board orients to the side this browser now plays.
               setOrientation(hostedGame.side);
@@ -1470,7 +1492,6 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
               <CopyButton key={color} label={`Copy ${color} invite`} value={seatPrompt(url)} />)}
           </div>}
           {hostedGame.connectionError() && <p className="status-detail" role="alert">{hostedGame.connectionError()}</p>}
-          <SpectatorPanel hosted={hostedGame} defaultName={clerkUser ? clerkUser.username || clerkUser.name : hostedPlayerName} />
         </nav>}
         <nav hidden={setupOpen} className="board-tools" aria-label="Board tools"><IconButton icon="flip" label="Flip board" onClick={() => setOrientation(side => side === 'white' ? 'black' : 'white')} />
           <ScreenshotButton target={boardPanel} />

@@ -62,6 +62,15 @@ export interface HostedSpectatorEvent {
   readonly createdAt: string;
 }
 
+/** A chat message this tab sent that the server has not accepted, or refused. */
+export interface HostedSpectatorOutboxMessage {
+  readonly id: string;
+  readonly name: string;
+  readonly text: string;
+  readonly createdAt: string;
+  readonly state: 'pending' | 'failed';
+}
+
 export interface HostedGameMeta {
   /** The seat this address belongs to, seat token or not. */
   readonly side: 'white' | 'black';
@@ -78,8 +87,18 @@ export interface HostedGameMeta {
   spectatorCount(): number;
   /** The recent spectator chat and reaction events, oldest first. */
   spectatorEvents(): readonly HostedSpectatorEvent[];
-  /** Sends one spectator chat message. */
+  /** Messages this tab sent that the server has not accepted yet, or refused. */
+  spectatorOutbox(): readonly HostedSpectatorOutboxMessage[];
+  /** Whether this tab sent the event with this server id. */
+  isOwnSpectatorEvent(id: string): boolean;
+  /** A stable render key: a message this tab sent keeps its outbox id after the server accepts it. */
+  spectatorEventKey(id: string): string;
+  /** Sends one spectator chat message; it shows in the outbox until the server accepts it. */
   postSpectatorMessage(name: string, text: string): Promise<void>;
+  /** Sends a failed outbox message again. */
+  retrySpectatorMessage(id: string): Promise<void>;
+  /** Drops a failed outbox message. */
+  discardSpectatorMessage(id: string): void;
   /** Sends one emoji reaction. */
   postSpectatorReaction(name: string, emoji: string): Promise<void>;
   /** The poll failure text, or null while the server connection is healthy. */
