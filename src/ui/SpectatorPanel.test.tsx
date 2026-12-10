@@ -12,15 +12,15 @@ const hosted = {
 } as unknown as HostedGameMeta;
 
 describe('SpectatorPanel identity', () => {
-  it('chats under the account name when signed in, with no way to change it', () => {
+  it('has no name control when signed in', () => {
     const html = renderToStaticMarkup(<SpectatorPanel hosted={hosted} defaultName="" accountName="samlee" />);
-    expect(html).toContain('Chatting as <strong>samlee</strong>');
+    expect(html).not.toContain('Chatting as');
     expect(html).not.toContain('Change name');
   });
 
-  it('lets a guest pick a name', () => {
+  it('lets a guest change their name from the composer', () => {
     const html = renderToStaticMarkup(<SpectatorPanel hosted={hosted} defaultName="" />);
-    expect(html).toContain('Chatting as <strong>Viewer</strong>');
-    expect(html).toContain('Change name');
+    expect(html).not.toContain('Chatting as');
+    expect(html).toContain('aria-label="Change name, now Viewer"');
   });
 });

@@ -259,19 +259,16 @@ export function SpectatorPanel({ hosted, defaultName, accountName = null, hidden
         </button>)}
       </div>
       <form className="spectator-composer" onSubmit={submit}>
-        {editingName && !accountName
-          ? <div className="chat-identity editing">
-              <label htmlFor="spectator-name">Name</label>
-              <input id="spectator-name" ref={nameInput} value={draftName} onChange={event => setDraftName(event.target.value)} onKeyDown={nameKeys}
-                placeholder="Viewer" maxLength={40} autoComplete="nickname" />
-              <button type="button" className="chat-link" onClick={() => saveName()}>Save name</button>
-            </div>
-          : <div className="chat-identity">
-              <span className="chat-avatar small" style={hueStyle(displayName)} aria-hidden="true">{initials(displayName)}</span>
-              <span>Chatting as <strong>{displayName}</strong></span>
-              {!accountName && <button type="button" className="chat-link" onClick={() => { setDraftName(name); setEditingName(true); }}>Change name</button>}
-            </div>}
-        <div className="composer-row">
+        {editingName && !accountName && <div className="chat-identity editing">
+          <label htmlFor="spectator-name">Name</label>
+          <input id="spectator-name" ref={nameInput} value={draftName} onChange={event => setDraftName(event.target.value)} onKeyDown={nameKeys}
+            placeholder="Viewer" maxLength={40} autoComplete="nickname" />
+          <button type="button" className="chat-link" onClick={() => saveName()}>Save name</button>
+        </div>}
+        <div className="composer-row" data-named={!accountName || undefined}>
+          {!accountName && <button type="button" className="composer-name chat-avatar small" style={hueStyle(displayName)}
+            aria-label={`Change name, now ${displayName}`} title={`Change name (${displayName})`} aria-expanded={editingName}
+            onClick={() => { if (editingName) setEditingName(false); else { setDraftName(name); setEditingName(true); } }}>{initials(displayName)}</button>}
           <input ref={messageInput} aria-label="Message" value={text} onChange={event => setText(event.target.value)} maxLength={MAX_MESSAGE}
             placeholder="Send a message" autoComplete="off" enterKeyHint="send" />
           <button className="composer-send" type="submit" aria-label="Send message" title="Send message" disabled={!text.trim()}><Icon name="send" /></button>

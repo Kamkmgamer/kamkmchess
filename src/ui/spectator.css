@@ -15,6 +15,14 @@
 .moves-heading:has(.sidebar-tabs) { justify-content: space-between; }
 .minimal-workspace .moves-heading:has(.sidebar-tabs) { justify-content: flex-start; padding-left: 8px; }
 .sidebar-tab-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* On roomy screens the board tools sit at the end of the tab heading instead of their own row. */
+@media (min-width: 761px) and (min-height: 501px), (min-width: 1001px) {
+  .minimal-workspace .moves-heading:has(.sidebar-tabs) { gap: 4px; padding-right: 6px; }
+  .minimal-workspace .moves-heading:has(.sidebar-tabs) .count { position: static; margin: 0 4px 0 auto; }
+  .minimal-workspace .moves-sidebar .moves-heading .board-tools { gap: 0; margin: 0 0 0 auto; padding: 0; border: 0; }
+  .minimal-workspace .moves-sidebar .moves-heading .count:not([hidden]) ~ .board-tools { margin-left: 0; }
+  .minimal-workspace .moves-sidebar .moves-heading .board-tools .icon-button { width: 32px; height: 32px; flex-basis: 32px; border-radius: 6px; }
+}
 .sidebar-tab-panel > .move-scroll { flex: 1; }
 
 /* The panel itself fills the tab and lets only the feed scroll. */
@@ -96,9 +104,6 @@
 
 .spectator-composer { display: grid; gap: 6px; padding: 8px 10px 10px; border-top: 1px solid var(--edge); }
 .chat-identity { display: flex; align-items: center; gap: 7px; min-height: 26px; color: var(--dim); font-size: 12px; }
-.chat-identity strong { color: var(--ink); }
-.chat-identity .chat-link { margin-left: auto; color: var(--dim); font-weight: 500; }
-.chat-identity .chat-link:hover { color: var(--ink); }
 .chat-identity.editing { animation: chat-fade-in 160ms ease both; }
 .chat-identity.editing label { color: var(--ink); font-weight: 600; }
 .chat-identity.editing input { flex: 1; min-width: 0; height: 28px; padding: 3px 8px; border: 1px solid var(--edge-strong); border-radius: 6px; background: var(--panel-raised); }
@@ -108,6 +113,10 @@
   display: flex; align-items: center; gap: 4px; padding: 3px 3px 3px 12px; border: 1px solid var(--edge-strong); border-radius: 10px;
   background: var(--panel-raised); transition: border-color 140ms ease, box-shadow 140ms ease;
 }
+.composer-row[data-named] { padding-left: 6px; gap: 8px; }
+.composer-name { flex: 0 0 auto; padding: 0; border: 0; cursor: pointer; transition: transform 160ms cubic-bezier(.34, 1.56, .64, 1); }
+.composer-name:hover { transform: scale(1.08); }
+.composer-name[aria-expanded='true'] { box-shadow: 0 0 0 2px var(--panel-raised), 0 0 0 4px var(--green); }
 .composer-row:focus-within { border-color: color-mix(in srgb, var(--green) 70%, var(--edge-strong)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 18%, transparent); }
 .composer-row input { flex: 1; min-width: 0; height: 34px; padding: 0; border: 0; background: transparent; font-size: 14px; }
 .composer-row input:focus { outline: none; }
@@ -162,5 +171,6 @@
 /* Phones zoom into any field set smaller than 16px; the chat fields stay put. */
 @media (max-width: 760px), (max-width: 1000px) and (max-height: 500px) {
   .composer-row input, .chat-identity.editing input { font-size: 16px; }
+  .composer-name { width: 32px; height: 32px; font-size: 11px; }
   .reaction-button { height: 44px; }
 }

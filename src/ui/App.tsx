@@ -1109,6 +1109,9 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
   const unreadChat = useUnreadSpectatorMessages(hostedGame, chatOpen);
   const hostedWaiting = hostedGame !== null && snapshot.checkpoint.result.kind === 'unresolved' &&
     snapshot.checkpoint.clocks.activeSide === null && snapshot.clockReading === null;
+  // A live hosted game would only say whose move it is, which the player rows show.
+  const hostedTurnOnly = hostedGame !== null && !final && !history.reviewing && !hostedWaiting && generationState === 'idle'
+    && snapshot.readiness === 'ready' && snapshot.checkpoint.result.kind === 'unresolved' && checkColor === undefined;
   // Local games let either clock be topped up while the game runs and no request is mid-flight.
   const canAddClockTime = hostedGame === null && !final && !history.reviewing && snapshot.checkpoint.result.kind === 'unresolved' &&
     snapshot.checkpoint.clocks.activeSide !== null && snapshot.readiness === 'ready' &&
@@ -1318,6 +1321,34 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
   useEffect(() => { agentBridge.notify(); }, [snapshot]);
   const [, setAgentRevision] = useState(0);
   useEffect(() => agentBridge.subscribe(() => setAgentRevision(revision => revision + 1)), []);
+  // A hosted game carries its board tools in the sidebar heading, beside the Moves and Chat tabs,
+  // so they don't take a row of their own. Phones still pin them to the bottom toolbar.
+  const boardTools = (
+    <nav hidden={setupOpen} className="board-tools" aria-label="Board tools"><IconButton icon="flip" label="Flip board" onClick={() => setOrientation(side => side === 'white' ? 'black' : 'white')} />
+      <ScreenshotButton target={boardPanel} />
+      {hostedGame === null && <IconButton icon="undo" label="Undo" onClick={() => void undo()} disabled={working || snapshot.readiness !== 'ready' || snapshot.checkpoint.rules.moves.length <= importedMoveCount(snapshot.checkpoint) || snapshot.checkpoint.result.kind !== 'unresolved'} />}
+      <IconButton icon="code" label="Type a move" disabled={disabled} onClick={() => openTool('move')} />
+      {!finalResult && snapshot.checkpoint.rules.moves.length > 0 && <IconButton icon="film" label="Make video" onClick={() => makeRecap('video')} />}
+      {resultActions.resigningSide !== null && <>
+        <IconButton icon="draw" label="Agree a draw" disabled={resultDisabled} onClick={event => {
+          resultTrigger.current = event.currentTarget;
+          resultConfirmed.current = false;
+          setResultPrompt('draw');
+        }} />
+        <IconButton icon="resign" label="Resign game" disabled={resultDisabled} onClick={event => {
+          resultTrigger.current = event.currentTarget;
+          resultConfirmed.current = false;
+          setResultPrompt('resignation');
+        }} />
+      </>}
+      <div className="mobile-history-tools">
+        <IconButton icon="back" label="Previous move" disabled={history.ply === 0} onClick={() => history.select(history.ply - 1)} />
+        <IconButton icon="next" label="Next move" disabled={!history.reviewing} onClick={() => history.select(history.ply + 1)} />
+        <IconButton icon="moves" label="Show moves" aria-controls="moves-panel" onClick={() => { movesPanel.current?.focus({ preventScroll: true }); movesPanel.current?.scrollIntoView({ block: 'start' }); }} />
+      </div>
+    </nav>
+  );
+
   return <>
     <RightGameSidebar open={setupOpen} onOpenChange={setSetupOpen} showReopenButton={false}>
       {close => <>
@@ -1326,7 +1357,7 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
       </>}
     </RightGameSidebar>
     <LeftGameRail tool={tool} recoveryOpen={recoveryOpen} onlineOpen={onlineVisible && Boolean(online)}
-      showConversation={(['white', 'black'] as const).some(side => snapshot.checkpoint.selections.players[side].kind === 'model')}
+      showConversation={hostedGame === null && (['white', 'black'] as const).some(side => snapshot.checkpoint.selections.players[side].kind === 'model')}
       onNewGame={() => openSetup()}
       importOpen={importOpen}
       onBoard={() => { setRecap(null); setTool(null); setImportOpen(false); setRecoveryOpen(false); if (onlineVisible) closeOnline(); }}
@@ -1386,7 +1417,7 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
       <div className="panel-heading"><h2>{tool === 'move' ? 'Move' : tool === 'agents' ? 'Your agents' : tool.charAt(0).toUpperCase() + tool.slice(1)}</h2><IconButton icon="close" label="Close" onClick={() => setTool(null)} /></div>
       {tool === 'settings' && <>
         <SettingsPage theme={theme} appearance={appearance} sound={sound} onTheme={setTheme} onAppearance={setAppearance} onSound={enabled => { setSound(enabled); setSoundEnabled(enabled); }}
-          game={{ onPosition: () => openTool('position'), onArchive: () => openTool('archive'), onDownload: downloadArchive }} />
+          game={{ onPosition: () => openTool('position'), ...(hostedGame === null ? { onArchive: () => openTool('archive') } : {}), onDownload: downloadArchive }} />
         <div className="settings-links"><a href="/#questions">Help</a><a href={PROJECT_URL} target="_blank" rel="noopener noreferrer">Project</a></div>
       </>}
       {tool === 'move' && <form className="coordinate-form" onSubmit={submitCoordinate}><label className="sr-label" htmlFor="coordinate-move">Enter a move by coordinates</label><input id="coordinate-move" aria-label="Enter a move by coordinates" value={coordinate} onChange={event => { setCoordinate(event.target.value); setCoordinateError(''); }} placeholder="e2e4" autoComplete="off" autoCapitalize="none" spellCheck={false} enterKeyHint="go" /><button className="button primary" type="submit" aria-label="Play move" disabled={disabled}>Play</button>{coordinateError && <p role="alert">{coordinateError}</p>}</form>}
@@ -1416,10 +1447,10 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
       }} /> : <OpponentPanel service={composition.opponentService} connectionStore={composition.connectionStore} namespace={composition.namespace} selected={recoverySelection.kind === 'model' ? recoverySelection : modelSelection} onSelect={revalidateSavedOpponent} />}
     </section>}
     <div className="match-layout" hidden={focusPage} data-practice={snapshot.checkpoint.practice.mode} data-committed-model={snapshot.modelHandoff.committed?.modelRoutingId} data-queued-model={snapshot.modelHandoff.queued?.selection.modelRoutingId}>
-      <section className="board-column" id="board" ref={boardPanel} tabIndex={-1} aria-label="Chess match board">
+      <section className="board-column" id="board" ref={boardPanel} tabIndex={-1} aria-label="Chess match board" data-turn-rows={hostedTurnOnly || undefined}>
         {(['black', 'white'] as const).map(side => <div key={side} className={`player-row ${side} ${side === orientation ? 'near-player' : 'far-player'} ${activeSide === side ? 'active' : ''}`}>
           <OpponentBadge player={players[side]} side={side} reportedName={reportedAgentName(side)}
-            accountUser={hostedGame && seatJoined && side === hostedGame.side ? clerkUser : null} /><div className="player-meta"><div className="player-name"><strong title={playerLabel(side)}>{playerLabel(side)}</strong></div>
+            accountUser={hostedGame && seatJoined && side === hostedGame.side ? clerkUser : null} /><div className="player-meta"><div className="player-name"><strong title={playerLabel(side)}>{playerLabel(side)}</strong>{hostedTurnOnly && activeSide === side && <span className="sr-only">, to move</span>}</div>
           <CapturedPieces pieces={side === 'white' ? captures.capturedByWhite : captures.capturedByBlack} capturedColor={side === 'white' ? 'b' : 'w'}
             advantage={side === 'white' ? (captures.advantage > 0 ? captures.advantage : null) : captures.advantage < 0 ? -captures.advantage : null} /></div>
           {clockHeld && activeSide === side && <span className="clock-held" title="Clock held after a failed model turn">Held</span>}
@@ -1447,6 +1478,7 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
             </div>
           : <h2 id="moves-title">Moves</h2>}<span className="count" hidden={chatOpen} aria-label={`Move ${history.ply} of ${history.count}`}>{history.ply}/{history.count}</span>
           <span className="mobile-board-return"><IconButton icon="board" label="Show board" aria-controls="board" onClick={() => { boardPanel.current?.focus({ preventScroll: true }); boardPanel.current?.scrollIntoView({ block: 'start' }); }} /></span>
+          {hostedGame !== null && boardTools}
         </div>
         {hostedGame
           ? <>
@@ -1458,12 +1490,12 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
               </div>
             </>
           : <MoveList moves={snapshot.checkpoint.rules.moves} selectedPly={history.ply} visible={!focusPage} onSelect={history.select} />}
-        <div className="match-status" data-tone={finalResult?.tone} data-generation={generationState}
+        <div className="match-status" hidden={hostedTurnOnly} data-tone={finalResult?.tone} data-generation={generationState}
           data-turn={!final && !history.reviewing ? snapshot.position.sideToMove : undefined}
           data-check={!final && !history.reviewing && checkColor !== undefined ? 'true' : undefined}
           role="status" aria-description={final ? undefined : generationDetail || feedback}>
             {/* One heading element in every state, so focus sent to it survives the switch to a final result. */}
-            <div className="status-result"><h2 ref={resultStatus} tabIndex={-1} className="status-heading" aria-label={!final && generationState === 'producing' ? isEngineSelection(activePlayer) ? 'Engine is choosing a move' : 'AI is choosing a move' : undefined}>{history.reviewing ? `${history.ply}/${history.count}` : finalResult ? finalResult.headline : generationState === 'stopped' ? 'Paused' : generationState === 'failed' ? conciseTurnError(new Error(generationDetail)) : generationState === 'producing' ? generationDetail === 'Checking connection…' ? 'Checking…' : 'Thinking…' : hostedWaiting ? 'Waiting for players' : statusLabel(snapshot)}</h2>
+            <div className="status-result"><h2 ref={resultStatus} tabIndex={-1} className="status-heading" aria-label={!final && generationState === 'producing' ? isEngineSelection(activePlayer) ? 'Engine is choosing a move' : 'AI is choosing a move' : undefined}>{history.reviewing ? `${history.ply}/${history.count}` : finalResult ? finalResult.headline : generationState === 'stopped' ? 'Paused' : generationState === 'failed' ? conciseTurnError(new Error(generationDetail)) : generationState === 'producing' ? generationDetail === 'Checking connection…' ? 'Checking…' : 'Thinking…' : hostedWaiting ? 'Waiting for players' : hostedGame !== null && checkColor !== undefined && snapshot.readiness === 'ready' ? 'Check' : statusLabel(snapshot)}</h2>
             {finalResult?.detail && !history.reviewing && <p className="status-detail">{finalResult.detail}</p>}</div>
           <div className="button-row">
             {!final && generationState === 'producing' && <IconButton icon="stop" label="Stop generation" onClick={() => void stopModelTurn()} />}
@@ -1493,29 +1525,7 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
           </div>}
           {hostedGame.connectionError() && <p className="status-detail" role="alert">{hostedGame.connectionError()}</p>}
         </nav>}
-        <nav hidden={setupOpen} className="board-tools" aria-label="Board tools"><IconButton icon="flip" label="Flip board" onClick={() => setOrientation(side => side === 'white' ? 'black' : 'white')} />
-          <ScreenshotButton target={boardPanel} />
-          <IconButton icon="undo" label="Undo" onClick={() => void undo()} disabled={working || snapshot.readiness !== 'ready' || snapshot.checkpoint.rules.moves.length <= importedMoveCount(snapshot.checkpoint) || snapshot.checkpoint.result.kind !== 'unresolved'} />
-          <IconButton icon="code" label="Type a move" disabled={disabled} onClick={() => openTool('move')} />
-          {!finalResult && snapshot.checkpoint.rules.moves.length > 0 && <IconButton icon="film" label="Make video" onClick={() => makeRecap('video')} />}
-          {resultActions.resigningSide !== null && <>
-            <IconButton icon="draw" label="Agree a draw" disabled={resultDisabled} onClick={event => {
-              resultTrigger.current = event.currentTarget;
-              resultConfirmed.current = false;
-              setResultPrompt('draw');
-            }} />
-            <IconButton icon="resign" label="Resign game" disabled={resultDisabled} onClick={event => {
-              resultTrigger.current = event.currentTarget;
-              resultConfirmed.current = false;
-              setResultPrompt('resignation');
-            }} />
-          </>}
-          <div className="mobile-history-tools">
-            <IconButton icon="back" label="Previous move" disabled={history.ply === 0} onClick={() => history.select(history.ply - 1)} />
-            <IconButton icon="next" label="Next move" disabled={!history.reviewing} onClick={() => history.select(history.ply + 1)} />
-            <IconButton icon="moves" label="Show moves" aria-controls="moves-panel" onClick={() => { movesPanel.current?.focus({ preventScroll: true }); movesPanel.current?.scrollIntoView({ block: 'start' }); }} />
-          </div>
-        </nav>
+        {hostedGame === null && boardTools}
         <nav hidden={setupOpen} className="history-controls" aria-label="Move history"><div className="button-row">
           <IconButton icon="first" label="First" onClick={() => history.select(0)} disabled={history.ply === 0} aria-keyshortcuts="Home" />
           <IconButton icon="back" label="Previous" onClick={() => history.select(history.ply - 1)} disabled={history.ply === 0} aria-keyshortcuts="ArrowLeft" />

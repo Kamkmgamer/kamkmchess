@@ -26,6 +26,12 @@ test('spectators chat, react and see the room from the sidebar', async ({ page }
   // The moves stay the default view; a message from someone else marks the chat unread.
   await expect(page.getByRole('tab', { name: 'Moves' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('complementary', { name: 'Moves' })).toBeVisible();
+  // The server plays a hosted game, so the local-only tools stay out, and the rows carry the turn.
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Model conversation' })).toHaveCount(0);
+  await expect(page.locator('.match-status')).toBeHidden();
+  await expect(page.locator('.moves-heading').getByRole('button', { name: 'Flip board' })).toBeVisible();
+  await expect(page.locator('.player-row.black.active')).toContainText('to move');
   events.push(event('Rui', 'message', 'e4, of course'));
   await expect(page.getByRole('tab', { name: 'Chat, 1 new' })).toBeVisible();
   await page.getByRole('tab', { name: /^Chat/ }).click();
@@ -34,10 +40,11 @@ test('spectators chat, react and see the room from the sidebar', async ({ page }
   await expect(chat.getByText('e4, of course')).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Chat' })).toBeVisible();
 
-  await chat.getByRole('button', { name: 'Change name' }).click();
+  await chat.getByRole('button', { name: 'Change name, now Viewer' }).click();
   await chat.getByLabel('Name', { exact: true }).fill('Sam');
   await chat.getByLabel('Name', { exact: true }).press('Enter');
-  await expect(chat.getByText('Chatting as')).toContainText('Sam');
+  await expect(chat.getByRole('button', { name: 'Change name, now Sam' })).toBeVisible();
+  await expect(chat.getByText('Chatting as')).toHaveCount(0);
   await chat.getByLabel('Message', { exact: true }).fill('what a start');
   await chat.getByLabel('Message', { exact: true }).press('Enter');
   await expect(chat.getByLabel('Message', { exact: true })).toHaveValue('');
@@ -46,7 +53,7 @@ test('spectators chat, react and see the room from the sidebar', async ({ page }
 
   await chat.getByRole('button', { name: 'React 🔥' }).click();
   await chat.getByRole('button', { name: 'React 🔥' }).click();
-  await expect(chat.locator('.chat-reaction-run').last()).toContainText('Sam');
+  await expect(chat.locator('.chat-reaction-run').last()).toContainText('You');
   await expect.poll(() => events.filter(item => item.kind === 'reaction').length).toBe(2);
   await expect(page.locator('.reaction-stage .reaction-floater').first()).toBeAttached();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

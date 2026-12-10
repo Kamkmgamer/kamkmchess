@@ -70,7 +70,8 @@ function SettingTile({ group, value, checked, onPick, label, children }: {
 export function SettingsPage({ theme, appearance, sound, onTheme, onAppearance, onSound, game }: {
   readonly theme: string; readonly appearance: string; readonly sound: boolean;
   readonly onTheme: (id: string) => void; readonly onAppearance: (value: string) => void; readonly onSound: (enabled: boolean) => void;
-  readonly game?: { readonly onPosition: () => void; readonly onArchive: () => void; readonly onDownload: () => void };
+  /** `onArchive` is left out when the game has no local model conversation to read. */
+  readonly game?: { readonly onPosition: () => void; readonly onArchive?: () => void; readonly onDownload: () => void };
 }) {
   const boardStyle = useBoardStyle();
   const pieceStyle = usePieceStyle();
@@ -79,7 +80,7 @@ export function SettingsPage({ theme, appearance, sound, onTheme, onAppearance, 
   const appearanceLabel = APPEARANCES.find(option => option.value === appearance)?.label ?? appearance;
   const actions: { readonly icon: IconName; readonly label: string; readonly title: string; readonly description: string; readonly onClick: () => void }[] = game ? [
     { icon: 'board', label: 'Position', title: 'Position', description: 'Copy the FEN or start a new game from here', onClick: game.onPosition },
-    { icon: 'archive', label: 'Conversation and archive', title: 'Conversation and archive', description: "Read the model's reasoning for this game", onClick: game.onArchive },
+    ...(game.onArchive ? [{ icon: 'archive' as const, label: 'Conversation and archive', title: 'Conversation and archive', description: "Read the model's reasoning for this game", onClick: game.onArchive }] : []),
     { icon: 'download', label: 'Download game (JSON)', title: 'Download game', description: 'Save the full game as JSON', onClick: game.onDownload },
   ] : [];
 
