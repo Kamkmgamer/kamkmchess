@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/Kamkmgamer/kamkmchess/backend/online"
+	"github.com/Kamkmgamer/kamkmchess/backend/ratelimit"
 )
 
 func otherSeat(seat online.Seat) online.Seat { other, _ := seat.Other(); return other }
@@ -104,10 +105,10 @@ func (s *Server) watch(w http.ResponseWriter, r *http.Request) {
 		status = "waiting-for-players"
 	}
 	if viewer := r.URL.Query().Get("viewer"); validSpectatorViewer(viewer) {
-		s.spectators.heartbeat(match.MatchID, viewer)
+		s.spectators.heartbeat(match.MatchID, viewer, ratelimit.ClientAddress(r, s.options.TrustProxy))
 	}
 	viewers, interactions := s.spectators.view(match.MatchID)
-	payload := map[string]any{"gameId": match.MatchID, "fen": match.PositionFEN, "startingFen": match.StartingFEN, "status": status, "players": players, "controls": controls, "moves": moves, "clock": s.clock(match), "result": match.Result, "premoves": s.premovesView(match), "viewers": viewers, "interactions": interactions, "watch_url": s.watchURL(match.MatchID)}
+	payload := map[string]any{"gameId": match.MatchID, "fen": match.PositionFEN, "startingFen": match.StartingFEN, "status": status, "players": players, "controls": controls, "moves": moves, "clock": s.clock(match), "result": match.Result, "premoves": s.premovesView(match), "viewers": viewers, "interactions": interactions, "spectatorEpoch": s.spectators.epoch, "watch_url": s.watchURL(match.MatchID)}
 	// moves stays the live SAN list from startingFen. An imported game also
 	// names the opening that led to startingFen, so a viewer can show the
 	// whole game.

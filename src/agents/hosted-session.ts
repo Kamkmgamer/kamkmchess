@@ -35,6 +35,8 @@ interface WatchBoard {
   /** Live spectators and their recent public interactions, when the server exposes them. */
   viewers?: number;
   interactions?: HostedSpectatorEvent[];
+  /** Names the server process holding the chat; it changes when the server restarts. */
+  spectatorEpoch?: string;
   watch_url: string;
 }
 
@@ -46,11 +48,21 @@ function interactionSequence(list: readonly HostedSpectatorEvent[] | undefined):
 }
 
 /**
- * The fresher of two spectator lists. Event ids grow within a game, so an
- * answer that arrives late with an older list keeps the current one.
+ * Whether the server's chat store was replaced since the current list. Its
+ * sequence numbers then start over, so they can't be compared with ours.
  */
-export function newerInteractions(current: readonly HostedSpectatorEvent[] | undefined, incoming: readonly HostedSpectatorEvent[] | undefined): HostedSpectatorEvent[] {
+export function spectatorRestarted(current: string | undefined, incoming: string | undefined): boolean {
+  return incoming !== undefined && incoming !== current;
+}
+
+/**
+ * The fresher of two spectator lists. Event ids grow within a game, so an
+ * answer that arrives late with an older list keeps the current one. After a
+ * server restart the incoming list is the truth, even when it is shorter.
+ */
+export function newerInteractions(current: readonly HostedSpectatorEvent[] | undefined, incoming: readonly HostedSpectatorEvent[] | undefined, restarted = false): HostedSpectatorEvent[] {
   if (!incoming) return [...(current ?? [])];
+  if (restarted) return [...incoming];
   return interactionSequence(incoming) >= interactionSequence(current) ? [...incoming] : [...(current ?? [])];
 }
 
@@ -231,7 +243,10 @@ export class HostedGameController implements GameController {
   /** Adopts a watch payload, replaying its SAN list into real coordinate moves. */
   private adopt(board: WatchBoard): void {
     // A poll that left before a post answered must not roll the chat back.
-    this.board = this.board ? { ...board, interactions: newerInteractions(this.board.interactions, board.interactions) } : board;
+    this.board = this.board ? {
+      ...board,
+      interactions: newerInteractions(this.board.interactions, board.interactions, spectatorRestarted(this.board.spectatorEpoch, board.spectatorEpoch)),
+    } : board;
     if (!this.replay) {
       // A first sight either replays the whole game from its start (verified
       // against the payload FEN) or anchors on the position as seen.
@@ -459,13 +474,15 @@ export class HostedGameController implements GameController {
       if (response.status === 404) throw new Error('This hosted game is unavailable.');
       throw new Error('Not sent. Try again.');
     }
-    const body = await response.json() as { event?: HostedSpectatorEvent; viewers?: number; interactions?: HostedSpectatorEvent[] };
+    const body = await response.json() as { event?: HostedSpectatorEvent; viewers?: number; interactions?: HostedSpectatorEvent[]; spectatorEpoch?: string };
     // The echo is ours before anyone renders it, so it never shows as a stranger's.
     if (body.event?.id) this.ownSpectatorIds.add(body.event.id);
     if (this.board) {
       const next: WatchBoard = { ...this.board };
       if (typeof body.viewers === 'number') next.viewers = body.viewers;
-      if (Array.isArray(body.interactions)) next.interactions = newerInteractions(this.board.interactions, body.interactions);
+      const epoch = typeof body.spectatorEpoch === 'string' ? body.spectatorEpoch : undefined;
+      if (Array.isArray(body.interactions)) next.interactions = newerInteractions(this.board.interactions, body.interactions, spectatorRestarted(this.board.spectatorEpoch, epoch));
+      if (epoch !== undefined) next.spectatorEpoch = epoch;
       this.board = next;
     }
     return body.event ?? null;

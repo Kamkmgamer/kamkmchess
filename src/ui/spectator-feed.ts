@@ -123,10 +123,24 @@ export function shortAge(createdAt: string, now: number): string {
   return `${Math.round(minutes / 60)}h`;
 }
 
-/** The server's per-game sequence number at the end of an event id, or -1. */
-export function eventSequence(id: string): number {
-  const match = /-(\d+)$/.exec(id);
-  return match ? Number(match[1]) : -1;
+/** Where an event sits in the server's chat: the store epoch and the per-game sequence number. */
+export interface EventOrder {
+  readonly epoch: string;
+  readonly sequence: number;
+}
+
+/**
+ * Reads `<game>-spectator-<epoch>-<n>` from an event id. Ids without an epoch
+ * read as epoch '', and an id that names neither reads as sequence -1.
+ */
+export function eventOrder(id: string): EventOrder {
+  const match = /-spectator-(?:([A-Za-z0-9]+)-)?(\d+)$/.exec(id);
+  return match ? { epoch: match[1] ?? '', sequence: Number(match[2]) } : { epoch: '', sequence: -1 };
+}
+
+/** Whether `order` came after `mark`. A different epoch means the server restarted, so everything in it is new. */
+export function isAfter(order: EventOrder, mark: EventOrder): boolean {
+  return order.epoch !== mark.epoch || order.sequence > mark.sequence;
 }
 
 /** The events in `events` whose ids were not in `seen`, in feed order. */
