@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.stubGlobal('window', { location: { origin: 'https://chess.test' } });
-const { openHostedGameSession } = await import('./hosted-session.js');
+const { openHostedGameSession, newerInteractions } = await import('./hosted-session.js');
 const { checkedColor } = await import('../ui/board-input.js');
 
 const watchBoard = {
@@ -212,5 +212,63 @@ describe('hosted games continued from an import', () => {
       importedPrefix: { startingFen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', moves: ['d4'] } });
     expect(mismatched?.importedCount).toBe(0);
     expect(mismatched?.moves.map(move => move.san)).toEqual(['a6']);
+  });
+});
+
+describe('hosted spectator chat', () => {
+  const event = (n: number, text = `m${n}`) => ({ id: `match-1-spectator-${n}`, kind: 'message' as const, name: 'Sam', text, createdAt: '2026-12-10T12:00:00Z' });
+
+  function serveInteractions(respond: (body: Record<string, string>) => Response | Promise<Response>) {
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (init?.method === 'POST' && String(input).includes('interaction=1')) return respond(JSON.parse(String(init.body)) as Record<string, string>);
+      return base(input, init);
+    });
+  }
+
+  it('shows a message as pending, then as the own server copy in one step', async () => {
+    let release!: () => void;
+    serveInteractions(async body => {
+      await new Promise<void>(resolve => { release = resolve; });
+      const sent = event(1, body.text);
+      board = { ...board, interactions: [sent] };
+      return jsonResponse({ event: sent, viewers: 2, interactions: [sent] });
+    });
+    const session = openHostedGameSession({ watchId: 'match-1', seatToken: null, side: 'white' });
+    await session.controller.initialize();
+    const hosted = session.hosted!;
+    const sending = hosted.postSpectatorMessage('Sam', 'hello room');
+    expect(hosted.spectatorOutbox()).toMatchObject([{ name: 'Sam', text: 'hello room', state: 'pending' }]);
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    release();
+    await sending;
+    expect(hosted.spectatorOutbox()).toEqual([]);
+    expect(hosted.spectatorEvents()).toMatchObject([{ id: 'match-1-spectator-1', text: 'hello room' }]);
+    expect(hosted.isOwnSpectatorEvent('match-1-spectator-1')).toBe(true);
+    expect(hosted.spectatorCount()).toBe(2);
+  });
+
+  it('keeps a refused message for a retry', async () => {
+    let refuse = true;
+    serveInteractions(body => refuse
+      ? new Response('slow down', { status: 429 })
+      : jsonResponse({ event: event(4, body.text), viewers: 1, interactions: [event(4, body.text)] }));
+    const session = openHostedGameSession({ watchId: 'match-1', seatToken: null, side: 'white' });
+    await session.controller.initialize();
+    const hosted = session.hosted!;
+    await expect(hosted.postSpectatorMessage('Sam', 'again')).rejects.toThrow(/slow down/i);
+    const [failed] = hosted.spectatorOutbox();
+    expect(failed).toMatchObject({ text: 'again', state: 'failed' });
+    refuse = false;
+    await hosted.retrySpectatorMessage(failed!.id);
+    expect(hosted.spectatorOutbox()).toEqual([]);
+    expect(hosted.isOwnSpectatorEvent('match-1-spectator-4')).toBe(true);
+  });
+
+  it('never lets an older list replace a newer one', () => {
+    expect(newerInteractions([event(1), event(2)], [event(1)])?.map(item => item.id)).toEqual(['match-1-spectator-1', 'match-1-spectator-2']);
+    expect(newerInteractions([event(1)], [event(1), event(2)])?.map(item => item.id)).toEqual(['match-1-spectator-1', 'match-1-spectator-2']);
+    expect(newerInteractions(undefined, [event(3)])?.map(item => item.id)).toEqual(['match-1-spectator-3']);
+    expect(newerInteractions([event(3)], undefined)?.map(item => item.id)).toEqual(['match-1-spectator-3']);
   });
 });

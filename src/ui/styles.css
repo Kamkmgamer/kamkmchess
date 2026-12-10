@@ -1,6 +1,7 @@
 @import '../theme-tokens.css';
 @import '../viewport.css';
 @import './board.css';
+@import './spectator.css';
 
 /* Dark appearance lifts the page slightly off pure black and recesses panels below it, so the near-white
    board is not set against a black void while staying close to the landing page's black. Scoped here so
@@ -135,6 +136,11 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .player-row .clock.running.held { background: var(--panel); color: var(--dim); box-shadow: none; outline: 1px dashed var(--edge-strong); outline-offset: -1px; }
 .clock-held { margin-left: auto; align-self: center; font-size: 12px; font-weight: 600; color: var(--dim); }
 .clock-held + .clock { margin-left: 8px; }
+/* A live hosted game has no turn strip: the waiting player recedes and the one to move is ringed. */
+.board-column[data-turn-rows] .player-row :is(.player-badge, .opponent-logo, .player-meta) { transition: opacity 220ms ease, box-shadow 220ms ease; }
+.board-column[data-turn-rows] .player-row:not(.active) :is(.player-badge, .opponent-logo, .player-meta) { opacity: .5; }
+.board-column[data-turn-rows] .player-row.active :is(.player-badge, .opponent-logo) { box-shadow: 0 0 0 2px var(--page), 0 0 0 4px var(--green); }
+@media (prefers-reduced-motion: reduce) { .board-column[data-turn-rows] .player-row :is(.player-badge, .opponent-logo, .player-meta) { transition: none; } }
 .playing-board.with-evaluation { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 8px; }
 /* Anything after the bar and board (the armed-premove notice) spans the full row. */
 .playing-board.with-evaluation > .premove-plan { grid-column: 1 / -1; }

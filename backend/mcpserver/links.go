@@ -53,18 +53,17 @@ func (s *Server) PlayersReady(match online.Match) bool {
 	return s.sessions.seatReady(match.MatchID, online.SeatWhite) && s.sessions.seatReady(match.MatchID, online.SeatBlack)
 }
 
-// watch exposes only anonymous MCP games, never private online matches or
-// credentials. The random match ID is the shareable, read-only capability.
-func (s *Server) watch(w http.ResponseWriter, r *http.Request) {
-	match, err := s.options.Matches.GetMatch(r.Context(), r.URL.Query().Get("watch"))
+// publicWatchMatch proves that the requested match is one of the anonymous
+// MCP games whose random match ID is a shareable, read-only capability. It
+// never exposes a private online match or a credential.
+func (s *Server) publicWatchMatch(r *http.Request, matchID string) (online.Match, bool) {
+	match, err := s.options.Matches.GetMatch(r.Context(), matchID)
 	if err != nil {
-		http.NotFound(w, r)
-		return
+		return online.Match{}, false
 	}
 	for _, seat := range match.Seats {
 		if !strings.HasPrefix(seat.Participant.ID, AgentPrefix) && seat.Control.Kind != online.ControlEngine {
-			http.NotFound(w, r)
-			return
+			return online.Match{}, false
 		}
 	}
 	if match.Status != online.MatchActive {
@@ -72,10 +71,20 @@ func (s *Server) watch(w http.ResponseWriter, r *http.Request) {
 			GetPublicProjection(context.Context, string) (online.PublicProjection, error)
 		}); ok {
 			if _, err := history.GetPublicProjection(r.Context(), match.MatchID); err != nil {
-				http.NotFound(w, r)
-				return
+				return online.Match{}, false
 			}
 		}
+	}
+	return match, true
+}
+
+// watch exposes only anonymous MCP games, never private online matches or
+// credentials. The random match ID is the shareable, read-only capability.
+func (s *Server) watch(w http.ResponseWriter, r *http.Request) {
+	match, ok := s.publicWatchMatch(r, r.URL.Query().Get("watch"))
+	if !ok {
+		http.NotFound(w, r)
+		return
 	}
 	players := map[string]string{}
 	controls := map[string]string{}
@@ -94,7 +103,11 @@ func (s *Server) watch(w http.ResponseWriter, r *http.Request) {
 	if match.Status == online.MatchActive && !s.PlayersReady(match) {
 		status = "waiting-for-players"
 	}
-	payload := map[string]any{"gameId": match.MatchID, "fen": match.PositionFEN, "startingFen": match.StartingFEN, "status": status, "players": players, "controls": controls, "moves": moves, "clock": s.clock(match), "result": match.Result, "premoves": s.premovesView(match), "watch_url": s.watchURL(match.MatchID)}
+	if viewer := r.URL.Query().Get("viewer"); validSpectatorViewer(viewer) {
+		s.spectators.heartbeat(match.MatchID, viewer)
+	}
+	viewers, interactions := s.spectators.view(match.MatchID)
+	payload := map[string]any{"gameId": match.MatchID, "fen": match.PositionFEN, "startingFen": match.StartingFEN, "status": status, "players": players, "controls": controls, "moves": moves, "clock": s.clock(match), "result": match.Result, "premoves": s.premovesView(match), "viewers": viewers, "interactions": interactions, "watch_url": s.watchURL(match.MatchID)}
 	// moves stays the live SAN list from startingFen. An imported game also
 	// names the opening that led to startingFen, so a viewer can show the
 	// whole game.

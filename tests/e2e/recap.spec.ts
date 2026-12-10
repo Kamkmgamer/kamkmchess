@@ -6,7 +6,7 @@ import { recapCheckpoint } from '../support/recap.js';
 
 async function finishedGame(page: Page): Promise<void> {
   const checkpoint = recapCheckpoint();
-  await page.route('**/v1/mcp?watch=video-fixture', route => route.fulfill({ json: {
+  await page.route('**/v1/mcp?watch=video-fixture*', route => route.fulfill({ json: {
     gameId: 'video-fixture', status: 'completed', fen: checkpoint.rules.currentFen,
     moves: checkpoint.rules.moves.map(move => move.san), players: { white: 'White', black: 'Black' },
     clock: { whiteMs: 90000, blackMs: 90000, incrementMs: 0, activeSeat: null },

@@ -23,6 +23,8 @@ const paths = {
   film: 'M4 5h16v14H4zM4 9h16M4 15h16M8 5v4m8-4v4M8 15v4m8-4v4',
   upload: 'M12 15V3m-5 5 5-5 5 5M4 17v4h16v-4',
   handshake: 'm4 12 3-3 4 2 2-2 4 3-3 3M7 9l-2-2M17 12l3-2',
+  eye: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6',
+  send: 'M21 3 10 14M21 3l-7 18-4-7-7-4z', down: 'M12 5v14m-6-6 6 6 6-6',
 } as const;
 export type IconName = keyof typeof paths;
 export function Icon({ name, label }: { name: IconName; label?: string }) {

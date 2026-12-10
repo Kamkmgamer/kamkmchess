@@ -4,7 +4,7 @@ import { recapCheckpoint } from '../support/recap.js';
 test('opens a completed game for analysis and navigates its reviewed moves', async ({ page }) => {
   test.setTimeout(90_000);
   const checkpoint = recapCheckpoint();
-  await page.route('**/v1/mcp?watch=review-fixture', route => route.fulfill({ json: {
+  await page.route('**/v1/mcp?watch=review-fixture*', route => route.fulfill({ json: {
     gameId: 'review-fixture', status: 'completed', fen: checkpoint.rules.currentFen,
     moves: checkpoint.rules.moves.map(move => move.san), players: { white: 'White', black: 'Black' },
     clock: { whiteMs: 90000, blackMs: 90000, incrementMs: 0, activeSeat: null },
