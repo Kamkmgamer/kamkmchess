@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.stubGlobal('window', { location: { origin: 'https://chess.test' } });
-const { openHostedGameSession, newerInteractions } = await import('./hosted-session.js');
+const { openHostedGameSession, newerInteractions, spectatorRestarted } = await import('./hosted-session.js');
 const { checkedColor } = await import('../ui/board-input.js');
 
 const watchBoard = {
@@ -270,5 +270,33 @@ describe('hosted spectator chat', () => {
     expect(newerInteractions([event(1)], [event(1), event(2)])?.map(item => item.id)).toEqual(['match-1-spectator-1', 'match-1-spectator-2']);
     expect(newerInteractions(undefined, [event(3)])?.map(item => item.id)).toEqual(['match-1-spectator-3']);
     expect(newerInteractions([event(3)], undefined)?.map(item => item.id)).toEqual(['match-1-spectator-3']);
+  });
+
+  it('takes the server list as it is after a restart, even a shorter or empty one', () => {
+    expect(newerInteractions([event(1), event(2)], [], true)).toEqual([]);
+    expect(newerInteractions([event(7)], [event(1)], true)?.map(item => item.id)).toEqual(['match-1-spectator-1']);
+    expect(spectatorRestarted('aaaa', 'bbbb')).toBe(true);
+    expect(spectatorRestarted(undefined, 'bbbb')).toBe(true);
+    expect(spectatorRestarted('aaaa', 'aaaa')).toBe(false);
+    // A server that names no epoch never reads as restarted.
+    expect(spectatorRestarted('aaaa', undefined)).toBe(false);
+  });
+
+  it('drops the old chat when a poll comes from a restarted server', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    board = { ...board, spectatorEpoch: 'aaaa', interactions: [event(1), event(2), event(3)] };
+    const session = openHostedGameSession({ watchId: 'match-1', seatToken: null, side: 'white' });
+    await session.controller.initialize();
+    const unsubscribe = session.controller.subscribe(() => undefined);
+    const hosted = session.hosted!;
+    expect(hosted.spectatorEvents()).toHaveLength(3);
+    board = { ...board, spectatorEpoch: 'bbbb', interactions: [] };
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect(hosted.spectatorEvents()).toEqual([]);
+    const fresh = { ...event(1, 'after the deploy'), id: 'match-1-spectator-bbbb-1' };
+    board = { ...board, interactions: [fresh] };
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect(hosted.spectatorEvents().map(item => item.text)).toEqual(['after the deploy']);
+    unsubscribe();
   });
 });

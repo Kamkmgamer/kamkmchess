@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HostedSpectatorEvent, HostedSpectatorOutboxMessage } from './match-composition.js';
-import { accountChatName, buildFeed, initials, joinNames, nameHue, shortAge } from './spectator-feed.js';
+import { accountChatName, buildFeed, eventOrder, initials, isAfter, joinNames, nameHue, shortAge } from './spectator-feed.js';
 
 const at = (seconds: number) => new Date(Date.UTC(2026, 11, 10, 12, 0, seconds)).toISOString();
 let sequence = 0;
@@ -95,5 +95,21 @@ describe('accountChatName', () => {
     expect(accountChatName({ name: 'Sam Lee', username: null, email: 'sam@example.com' })).toBe('Sam Lee');
     expect(accountChatName({ name: 'sam@example.com', username: null, email: 'sam@example.com' })).toBeNull();
     expect(accountChatName({ name: 'Chess player', username: null, email: null })).toBeNull();
+  });
+});
+
+describe('eventOrder', () => {
+  it('reads the store epoch and sequence from an event id', () => {
+    expect(eventOrder('match-1-spectator-3f9a0c-12')).toEqual({ epoch: '3f9a0c', sequence: 12 });
+    expect(eventOrder('match-1-spectator-12')).toEqual({ epoch: '', sequence: 12 });
+    expect(eventOrder('local-1')).toEqual({ epoch: '', sequence: -1 });
+  });
+
+  it('treats every event after a server restart as new', () => {
+    const read = eventOrder('m-spectator-aaaa-40');
+    expect(isAfter(eventOrder('m-spectator-aaaa-41'), read)).toBe(true);
+    expect(isAfter(eventOrder('m-spectator-aaaa-40'), read)).toBe(false);
+    // The restarted store numbers from 1 again, below what was read.
+    expect(isAfter(eventOrder('m-spectator-bbbb-1'), read)).toBe(true);
   });
 });
