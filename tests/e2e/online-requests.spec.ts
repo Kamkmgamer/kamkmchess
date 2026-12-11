@@ -52,15 +52,18 @@ test('the invitation of a published link is previewed and the screen stays usabl
   // The inviter creates a link.
   const inviter = await page.context().newPage();
   await inviter.goto('/play?online=1');
-  await inviter.getByRole('button', { name: 'Online play' }).click();
+  await inviter.getByRole('button', { name: 'Play online' }).click();
   await inviter.getByRole('button', { name: 'New play' }).click();
   await inviter.getByRole('button', { name: 'Invite a friend' }).click();
   const link = await inviter.getByLabel('Invitation link').inputValue();
   const invitationId = link.split('/invite/')[1] ?? '';
   expect(invitationId.length).toBeGreaterThan(7);
 
-  // The published link opens the screen with that exact invitation.
-  const guest = await page.context().newPage();
+  // The published link opens the screen with that exact invitation. The guest
+  // is another browser: a page of the inviter's own browser owns the
+  // invitation and never accepts it.
+  const guestContext = await page.context().browser()!.newContext();
+  const guest = await guestContext.newPage();
   await guest.goto(`/invite/${invitationId}`);
   await expect(guest.getByLabel('Invitation code')).toHaveValue(invitationId);
   // The preview of the invitation is read and shown.
@@ -71,13 +74,14 @@ test('the invitation of a published link is previewed and the screen stays usabl
   // the pending state.
   await guest.getByRole('button', { name: 'Preview' }).click();
   await expect(guest.getByRole('status').filter({ hasText: 'Guest' })).toBeVisible();
+  await guestContext.close();
 });
 
 test('two clicks in the same tick start one request', async ({ page, browser }) => {
   expect(descriptor).not.toBeNull();
   const inviter = await page.context().newPage();
   await inviter.goto('/play?online=1');
-  await inviter.getByRole('button', { name: 'Online play' }).click();
+  await inviter.getByRole('button', { name: 'Play online' }).click();
   await inviter.getByRole('button', { name: 'New play' }).click();
   await inviter.getByRole('button', { name: 'Invite a friend' }).click();
   const link = await inviter.getByLabel('Invitation link').inputValue();

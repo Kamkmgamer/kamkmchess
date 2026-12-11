@@ -47,6 +47,8 @@ export interface ProfilePanel {
   load(): Promise<void>;
   setUsernameDraft(value: string): void;
   setAvatarDraft(value: string): void;
+  /** Puts the drafts back to the saved name and avatar. */
+  discard(): void;
   /** Saves the chosen name and avatar. */
   save(): Promise<void>;
   /** Links the guest seat this browser controls to the account. */
@@ -145,6 +147,14 @@ export function createProfilePanel(options: ProfilePanelOptions): ProfilePanel {
     },
     setAvatarDraft(value) {
       publish({ avatarDraft: value, message: '' });
+    },
+    discard() {
+      const profile = state.profile;
+      publish({
+        usernameDraft: profile?.username ?? '',
+        avatarDraft: profile?.avatar.kind === 'chosen' ? profile.avatar.value : '',
+        message: '',
+      });
     },
     save,
     linkGuestSeat,

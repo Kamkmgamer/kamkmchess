@@ -1,6 +1,11 @@
 /* The profile avatar swatch. It travels with the ProfileAvatarView component
    so every surface that names a player can show their avatar. */
-.profile-avatar { width: 48px; height: 48px; flex: 0 0 48px; border-radius: 50%; border: 1px solid var(--rule); background: var(--soft); }
+.profile-avatar {
+  display: inline-grid; place-items: center; width: 48px; height: 48px; flex: 0 0 48px; border-radius: 50%;
+  border: 1px solid var(--rule); background: var(--soft);
+  color: #fff; font-size: 19px; font-weight: 650; line-height: 1; text-shadow: 0 1px 2px rgb(0 0 0 / 28%);
+}
+.profile-avatar-large { width: 72px; height: 72px; flex-basis: 72px; font-size: 28px; }
 
 /* The chosen avatars are quiet two-stop gradients. The generated avatar
    derives its hue from the public profile identifier, so it is stable for a

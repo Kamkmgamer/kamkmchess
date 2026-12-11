@@ -160,7 +160,9 @@ describe('the online workspace screen (UX-03, UX-04)', () => {
       },
     });
     const markup = renderToStaticMarkup(<OnlineWorkspace composition={composition} onClose={() => {}} />);
-    expect(markup).toContain('match-00000001');
+    // The game is listed, and its identifier is never shown as its name.
+    expect(markup).toContain('aria-label="Your online games"');
+    expect(markup).toMatch(/<li><button[^>]*class="online-game"/);
     composition.dispose();
   });
 
@@ -216,9 +218,9 @@ describe('the friend setup of the online screen', () => {
     // The custom position is offered, and the standard position is the
     // absence of one.
     expect(markup).toContain('aria-label="Starting position"');
-    // The inviter may cancel the invitation it created, and the control is
-    // unavailable while it owns no invitation.
-    expect(markup).toMatch(/<button[^>]*aria-label="Cancel invitation"[^>]*disabled=""/);
+    // The inviter cancels an invitation it created. Without one there is
+    // nothing to cancel, so the control is not offered.
+    expect(markup).not.toContain('aria-label="Cancel invitation"');
     composition.dispose();
   });
 
@@ -600,7 +602,9 @@ function partMarkup(markup: string, label: string): string {
  * is two words.
  */
 function visibleWords(markup: string, label: string): string[] {
-  const part = partMarkup(markup, label);
+  // A closed disclosure shows its summary only, so the rest of its content
+  // is not visible copy of the default state.
+  const part = partMarkup(markup, label).replace(/<details\b(?![^>]*\bopen\b)[^>]*>\s*(<summary\b[^>]*>[\s\S]*?<\/summary>)[\s\S]*?<\/details>/g, '$1');
   const placeholders = [...part.matchAll(/placeholder="([^"]*)"/g)].map(match => match[1] ?? '');
   const text = part.replace(/<[^>]*>/g, ' ');
   return `${text} ${placeholders.join(' ')}`.match(/[a-z0-9]+/gi) ?? [];
@@ -628,6 +632,7 @@ describe('the visible copy of the new play screen', () => {
     expect(words.length).toBeLessThanOrEqual(20);
     // The measurement reads the visible copy of the panel, and it reads no
     // name that only an icon action carries.
+    expect(words).toContain('Quick');
     expect(words).toContain('Friend');
     expect(words).toContain('Preview');
     expect(words).not.toContain('Play');
@@ -816,42 +821,32 @@ describe('the public game history of the profile panel', () => {
     // The list is named, so the owner finds the history of the profile.
     expect(markup).toContain('aria-label="Public game history"');
     // Every game of the profile is listed with its public opponent, the kind
-    // of the game and the outcome of the game.
-    expect(markup).toContain('Bob · Queue · Win');
-    expect(markup).toContain('Deleted player · Friend · Draw');
-    expect(markup).toContain('Cara · Fallback · Abort');
-    // The totals name the aborts apart from the scored results.
-    expect(markup).toContain('1 wins · 1 draws · 0 losses · 1 aborts');
+    // of the game and the outcome from the side of the profile.
+    expect(markup).toMatch(/data-outcome="win"[\s\S]*?>Won<[\s\S]*?>Bob<[\s\S]*?Quick match/);
+    expect(markup).toMatch(/data-outcome="draw"[\s\S]*?>Draw<[\s\S]*?>Deleted player<[\s\S]*?Friend game/);
+    expect(markup).toMatch(/data-outcome="abort"[\s\S]*?>Aborted<[\s\S]*?>Cara<[\s\S]*?Engine game/);
+    // The totals count the scored games and leave the aborts apart.
+    expect(markup).toMatch(/<dt>Games<\/dt><dd>2<\/dd>/);
+    expect(markup).toMatch(/<dt>Wins<\/dt><dd>1<\/dd>/);
+    expect(markup).toContain('1 aborted game not scored.');
   });
 
-  it('reaches the public replay of every published game', () => {
-    const markup = renderToStaticMarkup(<OnlinePublicHistory history={profileHistory()} />);
-    const links = [...markup.matchAll(/<a[^>]*href="([^"]+)"/g)].map(match => match[1]);
-    // Every game of the profile offers the public replay the service
-    // published, so the replay of a published game is reachable.
-    expect(links).toEqual([
-      '/v1/public/matches/match-public-01/replay',
-      '/v1/public/matches/match-public-02/replay',
-      '/v1/public/matches/match-public-03/replay',
-    ]);
-    // The name of the link names the game it opens, so a screen reader tells
-    // the replays of the profile apart.
-    expect(markup).toContain('aria-label="Public replay of the game against Bob"');
-    expect(markup).toContain('aria-label="Public replay of the game against Cara"');
+  it('opens a published game in the review instead of linking to raw data', () => {
+    const markup = renderToStaticMarkup(<OnlinePublicHistory history={profileHistory()} onReview={() => {}} />);
+    // The review is one action away for every scored game, inside the app.
+    expect(markup).toContain('aria-label="Review the game against Bob"');
+    expect(markup).toContain('aria-label="Review the game against Deleted player"');
+    // An abort has no game to review.
+    expect(markup).not.toContain('aria-label="Review the game against Cara"');
+    // No link leads to the raw replay of the service.
+    expect(markup).not.toContain('<a ');
+    expect(markup).not.toContain('/v1/public/matches/');
   });
 
-  it('marks an abort as an unscored game', () => {
+  it('shows the day every published game finished', () => {
     const markup = renderToStaticMarkup(<OnlinePublicHistory history={profileHistory()} />);
-    // The abort is named as an abort and it is never a scored result.
-    expect(markup).toContain('Cara · Fallback · Abort · unscored');
-    // A scored game never carries the mark of an unscored one.
-    expect(markup).not.toContain('Bob · Queue · Win · unscored');
-  });
-
-  it('shows the completion time of every published game', () => {
-    const markup = renderToStaticMarkup(<OnlinePublicHistory history={profileHistory()} />);
-    expect(markup).toMatch(/<time[^>]*datetime="2026-10-21T10:05:00.000Z"[^>]*>2026-10-21 10:05 UTC<\/time>/i);
-    expect(markup).toMatch(/<time[^>]*datetime="2026-10-21T12:00:00.000Z"[^>]*>2026-10-21 12:00 UTC<\/time>/i);
+    expect(markup).toMatch(/<time[^>]*datetime="2026-10-21T10:05:00.000Z"/i);
+    expect(markup).toMatch(/<time[^>]*datetime="2026-10-21T12:00:00.000Z"/i);
   });
 
   it('shows an empty history without an empty list', () => {
@@ -859,29 +854,8 @@ describe('the public game history of the profile panel', () => {
       totals: { wins: 0, draws: 0, losses: 0, aborts: 0, scored: 0 },
       games: [],
     })} />);
-    // The screen says that the profile has no published game, and it shows no
-    // empty list of games.
-    expect(markup).toContain('No published games yet.');
+    expect(markup).toContain('No finished games yet.');
     expect(markup).not.toContain('aria-label="Public game history"');
-    expect(markup).not.toContain('<a ');
-  });
-
-  it('offers no link to a path that leaves the origin of the browser', () => {
-    const markup = renderToStaticMarkup(<OnlinePublicHistory history={profileHistory({
-      games: [{
-        matchId: 'match-public-04',
-        replayPath: '//other.example/replay',
-        gameKind: 'queue',
-        outcome: 'win',
-        scored: true,
-        opponentLabel: 'Bob',
-        completedAt: '2026-10-21T13:00:00.000Z',
-      }],
-    })} />);
-    // The game is listed, but the path is not a replay of this service, so
-    // the screen offers no link to it.
-    expect(markup).toContain('Bob · Queue · Win');
-    expect(markup).not.toContain('<a ');
   });
 
   it('shows no field of the answer that the owner does not read', () => {
@@ -891,8 +865,8 @@ describe('the public game history of the profile panel', () => {
     expect(markup).not.toContain('opponentLabel');
     expect(markup).not.toContain('replayPath');
     expect(markup).not.toContain('gameKind');
-    expect(markup).not.toContain('outcome');
     expect(markup).not.toContain('completedAt');
+    expect(markup).not.toContain('match-public-01');
   });
 
   it('shows the games of the answer of the public read', async () => {
@@ -902,21 +876,21 @@ describe('the public game history of the profile panel', () => {
     const answer = await composition.publicHistory.history('profile-public-01');
     expect(answer.games).toHaveLength(3);
     const markup = renderToStaticMarkup(<OnlinePublicHistory history={answer} />);
-    expect(markup).toContain('Bob · Queue · Win');
-    expect(markup).toContain('Cara · Fallback · Abort · unscored');
-    expect(markup).toContain('href="/v1/public/matches/match-public-03/replay"');
+    expect(markup).toContain('>Bob<');
+    expect(markup).toContain('>Cara<');
     composition.dispose();
   });
 
-  it('offers the public history in the profile destination of the screen', () => {
+  it('asks a guest to sign in for a record and keeps the privacy controls', () => {
     const composition = offlineComposition();
-    const markup = renderToStaticMarkup(<OnlineWorkspace composition={composition} onClose={() => {}} initialTab="profile" />);
-    // The profile and the history are a destination of the screen, and the
-    // public read of a profile is offered there.
+    const markup = renderToStaticMarkup(<OnlineWorkspace composition={composition} onClose={() => {}} initialTab="profile" onSignIn={() => {}} />);
+    // The profile and the history are a destination of the screen.
     expect(markup).toContain('aria-label="Profile and history"');
-    expect(markup).toContain('>Public history</button>');
-    // Before a read the screen shows no game of a history.
-    expect(markup).not.toContain('aria-label="Public game history"');
+    expect(markup).toContain('>Sign in</button>');
+    // No raw profile identifier is asked for.
+    expect(markup).not.toContain('Public profile ID');
+    // The removals stay reachable, behind their own disclosure.
+    expect(markup).toContain('<summary>Data and privacy</summary>');
     composition.dispose();
   });
 });

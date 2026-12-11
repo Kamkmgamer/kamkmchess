@@ -383,6 +383,14 @@ const PHASE_DETAIL: Record<OnlineQueuePhase, string> = {
 };
 
 /**
+ * True when the detail of a phase is its default wording and says nothing a
+ * heading naming the phase does not.
+ */
+export function onlineQueueDefaultDetail(phase: OnlineQueuePhase, detail: string): boolean {
+  return detail === PHASE_DETAIL[phase];
+}
+
+/**
  * The options the owner may take in every phase.
  *
  * The recovery of the owner is offered while the search waits for a decision

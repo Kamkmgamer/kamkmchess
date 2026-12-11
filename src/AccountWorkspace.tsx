@@ -330,13 +330,24 @@ export function AccountWorkspace(initialView: WorkspaceView) {
    * for a sign-in. Only a build without a service origin says that the
    * profile service is not configured.
    */
+  /** Starts the sign-in from a surface outside the account page. */
+  const signIn = session?.enabled && !identity
+    ? () => { void session.signInWithGoogle().catch(() => setAccountPage('account')); }
+    : undefined;
+
   const profileSurface = !publicConfig.apiBaseUrl
     ? <p>The profile service is not configured.</p>
     : !session
-      ? <p>Loading…</p>
+      ? <p role="status">Loading…</p>
       : profileClient
-        ? <ProfilePanel key={profileIdentity?.generation ?? 'signed-out'} client={profileClient} guestSeat={guestSeat} />
-        : <p>Sign in to edit your profile.</p>;
+        ? <ProfilePanel key={profileIdentity?.generation ?? 'signed-out'} client={profileClient} guestSeat={guestSeat} historyBaseUrl={publicConfig.apiBaseUrl} />
+        : <section className="profile-signed-out" aria-labelledby="profile-signed-out-title">
+          <h2 id="profile-signed-out-title">Your profile</h2>
+          <p>Sign in to choose a public name and avatar, and to keep your online record and finished games in one place.</p>
+          {session.enabled
+            ? <button className="button primary" type="button" onClick={signIn ?? (() => setAccountPage('account'))}>Sign in</button>
+            : <p>Accounts are not available on this site. You can still play friends as a guest.</p>}
+        </section>;
 
   useEffect(() => {
     if (!identity) return;
@@ -490,7 +501,7 @@ export function AccountWorkspace(initialView: WorkspaceView) {
         {message && <p role="status">{busy ? 'Syncing…' : message.startsWith('Complete game') ? 'Synced.' : message.startsWith('Cloud history') ? 'Sync conflict. Choose continuation.' : message.startsWith('Account game opened') || message.startsWith('Guest workspace opened') || message.startsWith('The accepted cloud game') ? 'Opened.' : 'Sync failed. Retry.'}</p>}
       </>}
     </section>}
-    <div hidden={accountPage !== null}><App key={JSON.stringify([view.composition.registryScope, view.initialSession.gameId])} {...view} onOpenAccount={() => setAccountPage('account')} online={accountOnline ?? guestOnline} onOpenProfile={() => setAccountPage('profile')} onlineResolveNamespace={resolveNamespace} onlineConnectionStore={guestView.composition.connectionStore} accountIdentity={identity?.accountId ?? null} /></div>
+    <div hidden={accountPage !== null}><App key={JSON.stringify([view.composition.registryScope, view.initialSession.gameId])} {...view} onOpenAccount={() => setAccountPage('account')} online={accountOnline ?? guestOnline} onOpenProfile={() => setAccountPage('profile')} profileClient={profileClient} {...(signIn ? { onSignIn: signIn } : {})} onlineResolveNamespace={resolveNamespace} onlineConnectionStore={guestView.composition.connectionStore} accountIdentity={identity?.accountId ?? null} /></div>
   </>;
 }
 

@@ -52,6 +52,19 @@ describe('profile panel', () => {
     expect(state.message).toBe('');
   });
 
+  it('puts unsaved drafts back to the saved profile', async () => {
+    const panel = createProfilePanel({ client: clientStub() });
+    await panel.load();
+
+    panel.setUsernameDraft('Bobby');
+    panel.setAvatarDraft('tide');
+    panel.discard();
+
+    const state = panel.getSnapshot();
+    expect(state.usernameDraft).toBe('Alice');
+    expect(state.avatarDraft).toBe('harbor');
+  });
+
   it('saves the chosen name and avatar and says so', async () => {
     const updateOwnProfile = vi.fn(async () => ({ ...ownProfile, username: 'Bobby', avatar: { kind: 'chosen' as const, value: 'tide' } }));
     const panel = createProfilePanel({ client: clientStub({ updateOwnProfile }) });

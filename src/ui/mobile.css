@@ -119,10 +119,6 @@
    board sizes set in dvh, and the board collapses. They get the same sizes in plain vh. */
 @supports not (height: 1dvh) {
   .minimal-workspace { --board-size: min(800px, max(320px, calc(100vh - var(--board-chrome))), calc(100vw - 440px - var(--rail-offset))); }
-  .online-workspace .online-match { --online-board-size: min(78vh, calc(100vw - 520px), 860px); }
-  @media (max-width: 760px) {
-    .online-workspace .online-match { --online-board-size: min(calc(100vw - 24px), 78vh); }
-  }
   @media (max-width: 760px), (max-width: 1000px) and (max-height: 500px) {
     .minimal-workspace { --board-size: min(640px, calc(100vw - 24px)); }
   }
