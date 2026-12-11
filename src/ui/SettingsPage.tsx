@@ -8,6 +8,7 @@ import { useBoardStyle } from './use-board-style.js';
 import { isPieceStyle, PIECE_STYLES, setPieceStyle } from './piece-style.js';
 import { usePieceStyle } from './use-piece-style.js';
 import { T3_PALETTES } from './t3-palettes.js';
+import { revealChange } from './view-transition.js';
 import './settings-page.css';
 
 const PREVIEW_FEN = 'r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4';
@@ -60,7 +61,7 @@ function SettingTile({ group, value, checked, onPick, label, children }: {
   readonly onPick: (value: string) => void; readonly label: string; readonly children: ReactNode;
 }) {
   return <label className="settings-tile">
-    <input className="settings-radio-input" type="radio" name={group} value={value} checked={checked} onChange={() => onPick(value)} />
+    <input className="settings-radio-input" type="radio" name={group} value={value} checked={checked} onChange={() => revealChange(() => onPick(value))} />
     {children}
     <span className="settings-tile-label">{label}</span>
     <span className="settings-tile-check"><Icon name="check" /></span>
@@ -147,7 +148,7 @@ export function SettingsPage({ theme, appearance, sound, onTheme, onAppearance, 
           <p className="settings-appearance-label" id="settings-appearance-label">Appearance</p>
           <div className="settings-segments" role="radiogroup" aria-labelledby="settings-appearance-label">
             {APPEARANCES.map(option => <label key={option.value} className="settings-segment">
-              <input className="settings-radio-input" type="radio" name="settings-appearance" value={option.value} checked={appearance === option.value} onChange={() => onAppearance(option.value)} />
+              <input className="settings-radio-input" type="radio" name="settings-appearance" value={option.value} checked={appearance === option.value} onChange={() => revealChange(() => onAppearance(option.value))} />
               {option.label}
             </label>)}
           </div>

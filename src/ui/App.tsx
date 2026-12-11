@@ -82,6 +82,7 @@ import { PROMOTIONS } from './promotion-options.js';
 import { usePieceStyle } from './use-piece-style.js';
 import { useBoardStyle } from './use-board-style.js';
 import { SettingsPage } from './SettingsPage.js';
+import { flyBoard } from './view-transition.js';
 import { CopyButton } from './copy-button.js';
 import { ReactionStage, SpectatorPanel } from './SpectatorPanel.js';
 import { useUnreadSpectatorMessages } from './spectator-unread.js';
@@ -1353,16 +1354,16 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
     <RightGameSidebar open={setupOpen} onOpenChange={setSetupOpen} showReopenButton={false}>
       {close => <>
         <NewGameSetup key={setupRequest} composition={composition} draft={setupDraft} startingFen={setupStartingFen} imported={setupImport} focus={setupFocus} onStarted={game => { acceptSidebarGame(game); close(); }} />
-        <button className="button quiet game-options-tools" type="button" onClick={() => { close(); openTool('settings'); }}>Settings</button>
+        <button className="button quiet game-options-tools" type="button" onClick={() => { close(); flyBoard(() => openTool('settings')); }}>Settings</button>
       </>}
     </RightGameSidebar>
     <LeftGameRail tool={tool} recoveryOpen={recoveryOpen} onlineOpen={onlineVisible && Boolean(online)}
       showConversation={hostedGame === null && (['white', 'black'] as const).some(side => snapshot.checkpoint.selections.players[side].kind === 'model')}
       onNewGame={() => openSetup()}
       importOpen={importOpen}
-      onBoard={() => { setRecap(null); setTool(null); setImportOpen(false); setRecoveryOpen(false); if (onlineVisible) closeOnline(); }}
+      onBoard={() => { const toBoard = () => { setRecap(null); setTool(null); setImportOpen(false); setRecoveryOpen(false); if (onlineVisible) closeOnline(); }; if (tool === 'settings') flyBoard(toBoard); else toBoard(); }}
       onImport={openImport}
-      onTool={next => next === 'agents' ? openAgents() : openTool(next)}
+      onTool={next => next === 'agents' ? openAgents() : next === 'settings' ? flyBoard(() => openTool(next)) : openTool(next)}
       onDownload={downloadArchive}
       onAccount={onOpenAccount}
       onOnline={online ? () => openOnline('new') : undefined}
@@ -1398,7 +1399,7 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
       <div className="topbar-actions">
         {onOpenAccount && <IconButton icon="account" label="Account and saved games" onClick={onOpenAccount} />}
         {online && <IconButton icon="change" label="Your agents" onClick={openAgents} />}
-        {!setupOpen && <IconButton icon="settings" label="Settings" onClick={() => openTool('settings')} />}
+        {!setupOpen && <IconButton icon="settings" label="Settings" onClick={() => flyBoard(() => openTool('settings'))} />}
         <button className="button primary" type="button" onClick={() => openSetup()} aria-label="New game">New</button></div>
     </header>}
     {onlineVisible && online && <div className="online-overlay" role="dialog" aria-modal="true" aria-label="Online play" tabIndex={-1}>
@@ -1414,7 +1415,7 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
         {...(onOpenProfile ? { onOpenProfile } : {})} />
     </div>}
     {tool && <section className={tool === 'settings' ? 'focus-page settings-page' : 'focus-page'} aria-label={tool === 'agents' ? 'Your agents' : 'Match tools'}>
-      <div className="panel-heading"><h2>{tool === 'move' ? 'Move' : tool === 'agents' ? 'Your agents' : tool.charAt(0).toUpperCase() + tool.slice(1)}</h2><IconButton icon="close" label="Close" onClick={() => setTool(null)} /></div>
+      <div className="panel-heading"><h2>{tool === 'move' ? 'Move' : tool === 'agents' ? 'Your agents' : tool.charAt(0).toUpperCase() + tool.slice(1)}</h2><IconButton icon="close" label="Close" onClick={() => tool === 'settings' ? flyBoard(() => setTool(null)) : setTool(null)} /></div>
       {tool === 'settings' && <>
         <SettingsPage theme={theme} appearance={appearance} sound={sound} onTheme={setTheme} onAppearance={setAppearance} onSound={enabled => { setSound(enabled); setSoundEnabled(enabled); }}
           game={{ onPosition: () => openTool('position'), ...(hostedGame === null ? { onArchive: () => openTool('archive') } : {}), onDownload: downloadArchive }} />
