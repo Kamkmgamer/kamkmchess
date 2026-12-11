@@ -506,10 +506,16 @@ export function OnlineRecoveryPanel({
  */
 function rematchStatusText(rematch: FriendRematch, now: number): string {
   if (rematch.status === 'accepted') return 'The rematch was accepted.';
+  if (rematchExpired(rematch, now)) return 'The rematch offer expired.';
   if (rematch.proposedByViewer) return 'Rematch offered. Waiting for your opponent.';
-  const deadline = Date.parse(rematch.expiresAt);
-  if (!Number.isNaN(deadline) && deadline <= now) return 'The rematch offer expired.';
   return `${rematch.proposerLabel} wants a rematch.`;
+}
+
+/** Whether a pending offer is past its deadline. An accepted offer never expires. */
+function rematchExpired(rematch: FriendRematch, now: number): boolean {
+  if (rematch.status === 'accepted') return false;
+  const deadline = Date.parse(rematch.expiresAt);
+  return !Number.isNaN(deadline) && deadline <= now;
 }
 
 /**
@@ -1040,7 +1046,9 @@ export function OnlineWorkspace({ composition, onClose, onOpenProfile, accountUs
         failures = 0;
         setRematchOffer(current => {
           if (offer) return { matchId: finishedMatch, offer };
-          return current !== null && current.matchId === finishedMatch && current.offer.proposedByViewer ? current : null;
+          // Our own offer stays shown while it can still be taken; once it expires, Rematch comes back.
+          return current !== null && current.matchId === finishedMatch && current.offer.proposedByViewer
+            && !rematchExpired(current.offer, Date.now()) ? current : null;
         });
       } catch {
         // A queue or engine game has no rematch. A match that keeps refusing
@@ -2224,7 +2232,7 @@ export function OnlineWorkspace({ composition, onClose, onOpenProfile, accountUs
           {...(result.kind !== 'abort' ? { onReview: () => makeVideo('review'), onMakeVideo: () => makeVideo('video') } : {})}>
           {seat && rematchChoice === 'accept' && <button className="button primary" type="button" disabled={busy} onClick={() => void acceptRematch()}>Accept rematch</button>}
           {seat && rematchChoice === 'open' && <button className="button primary" type="button" disabled={busy} onClick={() => void acceptRematch()}>Open the rematch</button>}
-          {seat && rematch === null && rematchable && <button className="button primary" type="button" disabled={busy} onClick={() => void proposeRematch()}>Rematch</button>}
+          {seat && (rematch === null || (rematch.proposedByViewer && rematchExpired(rematch, now))) && rematchable &&<button className="button primary" type="button" disabled={busy} onClick={() => void proposeRematch()}>Rematch</button>}
         </GameResultCard>}
         {rematch !== null && <p className="online-rematch" role="status">{rematchStatusText(rematch, now)}</p>}
         <div className="moves-heading"><h2>Moves</h2><span className="count" aria-label={`Move ${ply} of ${appliedMoves.length}`}>{ply}/{appliedMoves.length}</span></div>
