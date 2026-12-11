@@ -36,13 +36,21 @@ function origin(): Point {
   return { x: window.innerWidth / 2, y: window.innerHeight / 2 };
 }
 
-function run(kind: 'reveal' | 'board', update: () => void, onReady?: (transition: Transition) => void): void {
-  if (!canAnimate()) { update(); return; }
+/**
+ * `onReady` runs only when the transition animates; `onDone` runs once it ends either way, including
+ * when it is skipped (a second change during the first, or a capture error), so cleanup goes there.
+ */
+function run(kind: 'reveal' | 'board', update: () => void, onReady?: () => void, onDone?: () => void): void {
+  if (!canAnimate()) { update(); onDone?.(); return; }
   const root = document.documentElement;
   root.dataset.viewTransition = kind;
   const transition = (document as TransitionDocument).startViewTransition!(() => flushSync(update));
-  if (onReady) transition.ready.then(() => onReady(transition), () => undefined);
-  transition.finished.finally(() => { if (root.dataset.viewTransition === kind) delete root.dataset.viewTransition; });
+  if (onReady) transition.ready.then(onReady, () => undefined);
+  const done = () => {
+    if (root.dataset.viewTransition === kind) delete root.dataset.viewTransition;
+    onDone?.();
+  };
+  transition.finished.then(done, done);
 }
 
 /** Applies a look change as a circle opening from the press. */
@@ -59,12 +67,14 @@ export function revealChange(update: () => void): void {
     ring.style.setProperty('--ring-y', `${y}px`);
     ring.style.setProperty('--ring-r', `${radius}px`);
     document.body.append(ring);
-  }, transition => {
+  }, () => {
     document.documentElement.animate(
       { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
       { duration: REVEAL_MS, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', pseudoElement: '::view-transition-new(root)' },
     );
-    transition.finished.finally(() => ring?.remove());
+  }, () => {
+    // also when the transition was skipped, or a stale ring would share its name with the next one and abort it
+    ring?.remove();
   });
 }
 
