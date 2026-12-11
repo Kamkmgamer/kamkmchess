@@ -365,9 +365,11 @@ body { margin: 0; }
   .boards-games { display: none; }
 }
 
-/* Play with your agent: choices, a client tab row and copy-ready steps. */
+/* Play with your agent: choices, a client tab row and numbered steps, each with one copy button. */
 .page-sections .agents-section { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.618fr); gap: calc(var(--space-6) * var(--golden-ratio)); align-items: start; padding-block: var(--space-15); }
 .quartz .agents-intro > p { margin-top: var(--space-6); max-width: 36ch; font-weight: var(--weight-medium); color: var(--text-2); }
+.quartz .agents-intro > .agents-direct { margin-top: var(--space-3); font: var(--type-label-sm); }
+.agents-direct a { color: var(--text-1); text-decoration: underline; text-underline-offset: var(--space-1); }
 .agents-panel { min-width: 0; display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-6); background: var(--surface-card); border-radius: calc(var(--radius-frame) * 2); }
 .agent-tabs { display: flex; flex-wrap: wrap; gap: var(--space-1); padding-bottom: var(--space-4); border-bottom: 1px solid var(--line-hairline, color-mix(in srgb, var(--text-1) 10%, transparent)); }
 .quartz .agent-tab, .quartz .agent-choice { color: var(--text-2); }
@@ -379,12 +381,17 @@ body { margin: 0; }
 .agent-choices { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .agent-ask { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-1); font: var(--type-label); cursor: pointer; }
 .agent-ask input { width: 16px; height: 16px; accent-color: var(--text-1); }
-.agent-steps { display: flex; flex-direction: column; gap: var(--space-5); margin: 0; padding-left: var(--space-5); }
+.agent-steps { display: flex; flex-direction: column; gap: var(--space-3); margin: 0; padding: var(--space-5) 0 0; list-style: none; counter-reset: agent-step; border-top: 1px solid var(--line-hairline, color-mix(in srgb, var(--text-1) 10%, transparent)); }
+.agent-steps li { counter-increment: agent-step; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-2) var(--space-3); }
+.agent-steps li::before { content: counter(agent-step); display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--surface-page); color: var(--text-2); font: var(--type-label-sm); font-variant-numeric: tabular-nums; }
 .quartz .agent-steps p { color: var(--text-1); font: var(--type-body); }
-.agent-copy { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); margin-top: var(--space-2); }
-.agent-copy pre { width: 100%; max-height: 180px; overflow: auto; margin: 0; padding: var(--space-3) var(--space-4); background: var(--surface-page); border-radius: var(--radius-frame); color: var(--text-1); font: 13px/1.5 var(--font-mono, ui-monospace, monospace); white-space: pre-wrap; overflow-wrap: anywhere; }
+.agent-copy-fallback { grid-column: 2 / -1; max-height: 180px; overflow: auto; margin: 0; padding: var(--space-3) var(--space-4); background: var(--surface-page); border-radius: var(--radius-frame); color: var(--text-1); font: 13px/1.5 var(--font-mono, ui-monospace, monospace); white-space: pre-wrap; overflow-wrap: anywhere; }
 .quartz .agent-note { display: flex; gap: var(--space-2); align-items: flex-start; color: var(--text-2); font: var(--type-label-sm); }
 @media (max-width: 900px) {
   .page-sections .agents-section { grid-template-columns: minmax(0, 1fr); gap: var(--space-8); }
   .agents-panel { padding: var(--space-4); }
+}
+@media (max-width: 480px) {
+  .agent-steps li { grid-template-columns: auto minmax(0, 1fr); }
+  .quartz .agent-copy { grid-column: 2; justify-self: start; }
 }

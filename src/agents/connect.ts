@@ -81,28 +81,28 @@ export function setupSteps(client: AgentClient, preferences: AgentPreferences, u
   switch (client) {
     case 'claude-code':
       return [
-        { text: 'Add the chess server once, in a terminal:', copy: { label: 'Copy command', value: `claude mcp add --transport http ${MCP_SERVER_NAME} ${url}` } },
-        { text: 'Then start claude and paste:', copy: prompt },
+        { text: 'Add the server in a terminal', copy: { label: 'Copy command', value: `claude mcp add --transport http ${MCP_SERVER_NAME} ${url}` } },
+        { text: 'Paste into Claude Code', copy: prompt },
       ];
     case 'codex':
       return [
-        { text: 'Add the chess server once, in a terminal:', copy: { label: 'Copy command', value: `codex mcp add ${MCP_SERVER_NAME} --url ${url}` } },
-        { text: 'Then start codex and paste:', copy: prompt },
+        { text: 'Add the server in a terminal', copy: { label: 'Copy command', value: `codex mcp add ${MCP_SERVER_NAME} --url ${url}` } },
+        { text: 'Paste into Codex', copy: prompt },
       ];
     case 'claude-ai':
       return [
-        { text: 'In claude.ai open Settings, then Connectors, then Add custom connector. Name it kamkm chess and use this URL:', copy: { label: 'Copy URL', value: url } },
-        { text: 'Turn the connector on in a new chat and paste:', copy: prompt },
+        { text: 'Add a custom connector in Settings → Connectors', copy: { label: 'Copy URL', value: url } },
+        { text: 'Paste into a new chat', copy: prompt },
       ];
     case 'chatgpt':
       return [
-        { text: 'In ChatGPT open Settings, then Apps & Connectors, turn on Developer mode under Advanced, and create a connector with this URL and no authentication:', copy: { label: 'Copy URL', value: url } },
-        { text: 'Choose it in a new chat and paste:', copy: prompt },
+        { text: 'Turn on Developer mode, then add a no-auth connector', copy: { label: 'Copy URL', value: url } },
+        { text: 'Paste into a new chat', copy: prompt },
       ];
     case 'mcp':
       return [
-        { text: 'Add a remote (Streamable HTTP) MCP server. In Cursor, add this to .cursor/mcp.json:', copy: { label: 'Copy config', value: JSON.stringify({ mcpServers: { [MCP_SERVER_NAME]: { url } } }, null, 2) } },
-        { text: 'Then ask your agent:', copy: prompt },
+        { text: 'Add to .cursor/mcp.json or your MCP config', copy: { label: 'Copy config', value: JSON.stringify({ mcpServers: { [MCP_SERVER_NAME]: { url } } }, null, 2) } },
+        { text: 'Send to your agent', copy: prompt },
       ];
   }
 }
