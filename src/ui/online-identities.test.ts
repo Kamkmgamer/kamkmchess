@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EMPTY_SEAT_PROFILES, markMissed, markResolved, missingLabels } from './online-identities.js';
+import { EMPTY_SEAT_PROFILES, markMissed, markResolved, missingLabels, profileLookupLabels } from './online-identities.js';
 import type { PublicProfile } from '../profile/contracts.js';
 
 function profile(username: string): PublicProfile {
@@ -32,5 +32,33 @@ describe('the seat profile state', () => {
     expect(next.missed.has('Guest')).toBe(true);
     expect(next.profiles.has('Guest')).toBe(false);
     expect(missingLabels(['Guest'], next)).toEqual([]);
+  });
+});
+
+describe('the seats whose profiles are looked up', () => {
+  it('asks only for named human seats', () => {
+    expect(profileLookupLabels([
+      { label: 'Alex', control: { kind: 'human' } },
+      { label: 'Stockfish 19 Lite', control: { kind: 'engine' } },
+    ])).toEqual(['Alex']);
+    expect(profileLookupLabels([
+      { label: 'My agent', control: { kind: 'agent' } },
+      { label: 'Sam', control: null },
+    ])).toEqual(['Sam']);
+  });
+
+  it('never asks for the generic labels of guests and unnamed accounts', () => {
+    expect(profileLookupLabels([
+      { label: 'Guest', control: { kind: 'human' } },
+      { label: 'Player', control: { kind: 'human' } },
+      { label: 'Deleted player', control: { kind: 'human' } },
+    ])).toEqual([]);
+  });
+
+  it('asks for a name once when both seats carry it', () => {
+    expect(profileLookupLabels([
+      { label: 'Alex', control: { kind: 'human' } },
+      { label: 'Alex', control: { kind: 'human' } },
+    ])).toEqual(['Alex']);
   });
 });

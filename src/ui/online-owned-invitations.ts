@@ -88,3 +88,17 @@ export function ownedInvitationAcceptable(
   if (invitation.status !== 'open') return false;
   return !isOwned(invitation.invitationId);
 }
+
+/**
+ * The line that tells the invitations of the owner apart.
+ *
+ * The line names the kind of the invitation, the color of the owner and the
+ * clock. It never shows the identifier of the invitation: the owner shares
+ * the link, and the identifier means nothing to a person.
+ */
+export function ownedInvitationSummary(invitation: FriendInvitation): string {
+  const minutes = Math.round(invitation.timeControl.startingTimeMs / 60_000);
+  const increment = Math.round(invitation.timeControl.incrementMs / 1000);
+  const seat = invitation.inviterSeat === 'white' ? 'White' : 'Black';
+  return `${invitation.kind === 'challenge' ? 'Challenge' : 'Link'} · You play ${seat} · ${minutes}+${increment}`;
+}

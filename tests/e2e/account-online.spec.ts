@@ -422,6 +422,10 @@ test('two explicit entries of one signed-in browser are visible at the same time
   await openOnline(page);
   await page.getByRole('button', { name: 'Play yourself' }).click();
   await expect(page.getByRole('list', { name: 'Queue entries' }).getByRole('listitem')).toHaveCount(1);
+  // Entering the queue moves the screen to Games. A second entry is an
+  // advanced choice of the new play section.
+  await page.getByRole('button', { name: 'New play' }).click();
+  await page.getByText('More entries', { exact: true }).click();
   await page.getByRole('button', { name: 'Another entry' }).click();
   await expect(page.getByRole('list', { name: 'Queue entries' }).getByRole('listitem')).toHaveCount(2);
 });

@@ -20,6 +20,7 @@ import {
   ownedInvitationCancelTarget,
   ownedInvitationCancelable,
   ownedInvitationStateLabel,
+  ownedInvitationSummary,
 } from './online-owned-invitations';
 import { createOnlineComposition } from '../online/composition';
 import type { OnlineComposition } from '../online/composition';
@@ -233,6 +234,12 @@ describe('the state of an owned invitation', () => {
     expect(ownedInvitationStateLabel({ ...open, status: 'consumed' })).toBe('Accepted');
   });
 
+  it('tells the invitations apart without their identifiers', () => {
+    expect(ownedInvitationSummary(open)).toBe('Link · You play White · 5+2');
+    expect(ownedInvitationSummary({ ...open, kind: 'challenge', inviterSeat: 'black' })).toBe('Challenge · You play Black · 5+2');
+    expect(ownedInvitationSummary(open)).not.toContain(open.invitationId);
+  });
+
   it('cancels only an open invitation', () => {
     expect(ownedInvitationCancelable(open)).toBe(true);
     expect(ownedInvitationCancelable({ ...open, status: 'cancelled' })).toBe(false);
@@ -286,12 +293,13 @@ describe('the pending invitation of the owner survives a reload', () => {
     const markup = renderToStaticMarkup(<OnlineWorkspace composition={reloaded} onClose={() => {}} initialTab="new" />);
     // The invitation of the owner is listed, and the list names it.
     expect(markup).toContain('aria-label="Your invitations"');
-    expect(markup).toContain('aria-label="Cancel invitation invitation-00000001"');
+    expect(markup).toMatch(/aria-label="Cancel invitation 1: Link · You play White · \d+\+\d+"/);
     // The invitation is open, so the cancel control of the owner is offered.
-    expect(markup).not.toMatch(/<button[^>]*aria-label="Cancel invitation invitation-00000001"[^>]*disabled=""/);
-    // The cancel action of the setup is offered too, because the owner has an
-    // open invitation.
-    expect(markup).not.toMatch(/<button[^>]*aria-label="Cancel invitation"[^>]*disabled=""/);
+    expect(markup).not.toMatch(/<button[^>]*aria-label="Cancel invitation 1:[^"]*"[^>]*disabled=""/);
+    // The owner finds the link again from the list.
+    expect(markup).toMatch(/aria-label="Show the link of invitation 1:/);
+    // The identifier of the invitation is never shown as its name.
+    expect(markup).not.toContain(`>${created.invitationId}<`);
     // The owner token never reaches the screen.
     expect(markup).not.toContain('owner-token');
     reloaded.dispose();

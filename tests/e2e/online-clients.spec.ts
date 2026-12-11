@@ -452,7 +452,7 @@ test.describe('online clients against the local fixture', () => {
     expect(features.status, `feature switch route failed: ${features.text}`).toBe(200);
     const queueEnabled = features.json!.queue === true;
 
-    await page.getByRole('button', { name: 'Online play' }).click();
+    await page.getByRole('button', { name: 'Play online' }).click();
     await expect(page.getByRole('region', { name: 'Online play' })).toBeVisible();
     await page.getByRole('button', { name: 'New play' }).click();
     const playYourself = page.getByRole('button', { name: 'Play yourself' }).first();

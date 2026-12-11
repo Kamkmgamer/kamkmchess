@@ -47,10 +47,30 @@ export function onlineControlLabel(control: SeatControl | null | undefined): str
   if (control.kind === 'human') return 'Human';
   if (control.kind === 'engine') {
     const label = control.modelLabel ?? 'Stockfish 19 Lite';
-    return `Engine · ${label} (browser)`;
+    // The service already names the browser engine "Stockfish 19 Lite
+    // (browser)", so the suffix is added only when the label lacks it.
+    return /\(browser\)\s*$/i.test(label) ? `Engine · ${label}` : `Engine · ${label} (browser)`;
   }
   const label = control.modelLabel ?? 'Agent';
   return `Agent · ${label}`;
+}
+
+/**
+ * The control shown beside the name of a seat row on the board.
+ *
+ * A person needs no label besides "You" on the owner's own seat. An agent or
+ * the engine names its model, unless the seat is already named after that
+ * model: "Stockfish 19 Lite" is then called a browser engine instead of
+ * repeating its name.
+ */
+export function onlineSeatControlText(row: Pick<OnlineSeatRow, 'label' | 'control' | 'controlLabel' | 'yours'>): string {
+  const control = row.control;
+  if (control === null || control.kind === 'human') return row.yours ? 'You' : '';
+  const model = (control.modelLabel ?? '').replace(/\s*\(browser\)\s*$/i, '').trim().toLowerCase();
+  const name = row.label.trim().toLowerCase();
+  const repeats = model.length > 0 && name.length > 0 && (model.startsWith(name) || name.startsWith(model));
+  const text = !repeats ? row.controlLabel : control.kind === 'engine' ? 'Browser engine' : 'Agent';
+  return row.yours ? `You · ${text}` : text;
 }
 
 /** The two seat rows of a match, white first. */
@@ -134,6 +154,40 @@ export function onlineGameTitle(view: OnlineMatchView, yourSeat: Seat | null): s
   const label = opponent?.publicLabel ?? 'Opponent';
   const control = onlineControlLabel(opponent?.control ?? null);
   return `${label} · ${control}`;
+}
+
+/** The clock of a match, as players write it: minutes and increment. */
+export function onlineClockLabel(view: Pick<OnlineMatchView, 'timeControl'>): string {
+  const minutes = view.timeControl.startingTimeMs / 60_000;
+  const increment = view.timeControl.incrementMs / 1_000;
+  const shownMinutes = Number.isInteger(minutes) ? String(minutes) : minutes.toFixed(1);
+  const shownIncrement = Number.isInteger(increment) ? String(increment) : increment.toFixed(1);
+  return `${shownMinutes}+${shownIncrement}`;
+}
+
+/**
+ * The state of a match in the list of games, from the side of the owner.
+ *
+ * A finished game names its result, a live game says whose move it is. The
+ * owner reads "Your move" before anything else, because that is the game
+ * that waits for them.
+ */
+export function onlineGameState(view: OnlineMatchView, sideToMove: Seat | null): string {
+  if (view.result !== null) {
+    if (view.result.kind === 'abort') return 'Aborted';
+    if (view.result.kind === 'draw' || view.result.winner === null) return 'Draw';
+    if (view.yourSeat === null) return view.result.winner === 'white' ? 'White won' : 'Black won';
+    return view.result.winner === view.yourSeat ? 'You won' : 'You lost';
+  }
+  if (view.status === 'aborted') return 'Aborted';
+  if (view.yourSeat !== null && sideToMove === view.yourSeat) return 'Your move';
+  return 'Their move';
+}
+
+/** The second line of a game in the list: the seat, the clock and the state. */
+export function onlineGameMeta(view: OnlineMatchView, sideToMove: Seat | null): string {
+  const seat = view.yourSeat === 'white' ? 'White' : view.yourSeat === 'black' ? 'Black' : 'Watching';
+  return `${seat} · ${onlineClockLabel(view)} · ${onlineGameState(view, sideToMove)}`;
 }
 
 /**

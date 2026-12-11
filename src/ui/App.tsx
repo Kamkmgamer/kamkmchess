@@ -6,6 +6,7 @@ import { EvaluationBar } from './EvaluationBar.js';
 import { ScreenshotButton } from './ScreenshotButton.js';
 import { MoveList } from './MoveList.js';
 import { OnlineWorkspace } from './online-workspace.js';
+import type { ProfileClient } from '../profile/client.js';
 import type { OnlineComposition } from '../online/composition.js';
 import { privateAgentEntryFor, privateAgentEntryForBinding, privateAgentId, publicAgentLabel, readPrivateAgentCatalog, seatChoiceAvailable } from '../accounts/agent-catalog.js';
 import type { PrivateAgentEntry } from '../accounts/agent-catalog.js';
@@ -114,6 +115,10 @@ interface AppProps {
   readonly online?: OnlineComposition | null;
   /** Opens the profile and history of the owner. */
   readonly onOpenProfile?: () => void;
+  /** The signed-in account's profile reads, for the record shown in online play. */
+  readonly profileClient?: ProfileClient | null;
+  /** Starts the sign-in, when this browser is signed out and accounts are on. */
+  readonly onSignIn?: () => void;
   /**
    * The namespace of the connections the online agent plays with.
    *
@@ -178,7 +183,7 @@ function agentGameView(snapshot: ControllerSnapshotV1): AgentGameView {
   };
 }
 
-export function App({ composition, initialSession, initialSnapshot, onOpenAccount, online, onOpenProfile, onlineResolveNamespace, onlineConnectionStore, accountIdentity }: AppProps) {
+export function App({ composition, initialSession, initialSnapshot, onOpenAccount, online, onOpenProfile, profileClient = null, onSignIn, onlineResolveNamespace, onlineConnectionStore, accountIdentity }: AppProps) {
   const onlineRoute = new URLSearchParams(window.location.search).get('online');
   const routedOnlineTab = onlineRoute === 'profile' ? 'profile' : onlineRoute === 'new' ? 'new' : 'games';
   const [session, setSession] = useState(initialSession);
@@ -547,7 +552,8 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
       }
     }
   }
-  const history = useBoardHistory(snapshot, !setupOpen && !promotion && !recoveryOpen && !tool && !recap && !importOpen && resultPrompt === null);
+  // The online screen covers the local game and owns the arrow keys while it is open.
+  const history = useBoardHistory(snapshot, !setupOpen && !promotion && !recoveryOpen && !tool && !recap && !importOpen && resultPrompt === null && !onlineVisible);
   // The trays follow the reviewed ply, so stepping back also steps the captures back.
   const captures = useMemo(() => capturedSummary(
     snapshot.checkpoint.rules.startingFen,
@@ -1249,6 +1255,9 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
     } catch (error) { setRecapError(conciseError(error)); }
   };
   const focusPage = tool !== null || recoveryOpen || recap !== null || importOpen;
+  // The local game stays mounted under the online screen, but it is hidden
+  // there, so its controls are neither seen nor reached by the keyboard.
+  const localHidden = focusPage || (onlineVisible && online !== null && online !== undefined);
   const makeRecap = (initialView: 'review' | 'video') => {
     try {
       const recapLabel = (side: 'white' | 'black') => {
@@ -1404,6 +1413,8 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
     {onlineVisible && online && <div className="online-overlay" role="dialog" aria-modal="true" aria-label="Online play" tabIndex={-1}>
       <OnlineWorkspace composition={online} onClose={closeOnline} initialTab={onlineInitialTab}
         accountUser={clerkUser}
+        profileClient={profileClient}
+        {...(onSignIn ? { onSignIn } : {})}
         agentLabel={online.agent?.label ?? null}
         onConfigureAgent={() => { closeOnline(); openSetup(undefined, 'opponent'); }}
         checkAgent={checkOnlineAgent}
@@ -1446,7 +1457,7 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
         void session.controller.queueModelSelection(session.controller.snapshot().fence, selection).then(next => { refresh(next); setRecoveryOpen(false); generationFenceKey.current = ''; setGenerationState('idle'); setAutoGeneration(true); setGenerationAttempt(attempt => attempt + 1); }).catch(error => setFeedback(conciseError(error)));
       }} /> : <OpponentPanel service={composition.opponentService} connectionStore={composition.connectionStore} namespace={composition.namespace} selected={recoverySelection.kind === 'model' ? recoverySelection : modelSelection} onSelect={revalidateSavedOpponent} />}
     </section>}
-    <div className="match-layout" hidden={focusPage} data-practice={snapshot.checkpoint.practice.mode} data-committed-model={snapshot.modelHandoff.committed?.modelRoutingId} data-queued-model={snapshot.modelHandoff.queued?.selection.modelRoutingId}>
+    <div className="match-layout" hidden={localHidden} data-practice={snapshot.checkpoint.practice.mode} data-committed-model={snapshot.modelHandoff.committed?.modelRoutingId} data-queued-model={snapshot.modelHandoff.queued?.selection.modelRoutingId}>
       <section className="board-column" id="board" ref={boardPanel} tabIndex={-1} aria-label="Chess match board" data-turn-rows={hostedTurnOnly || undefined}>
         {(['black', 'white'] as const).map(side => <div key={side} className={`player-row ${side} ${side === orientation ? 'near-player' : 'far-player'} ${activeSide === side ? 'active' : ''}`}>
           <OpponentBadge player={players[side]} side={side} reportedName={reportedAgentName(side)}
@@ -1460,7 +1471,7 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
         <div className={`playing-board${showEvaluation ? ' with-evaluation' : ''}`}>
           {showEvaluation && <EvaluationBar key={session.gameId} orientation={orientation} startingFen={snapshot.checkpoint.rules.startingFen}
             moves={snapshot.checkpoint.rules.moves.slice(0, history.ply).map(move => `${move.from}${move.to}${move.promotion ?? ''}`).join(' ')} />}
-          <ChessBoard orientation={orientation} model={{ position: snapshot.position, identity: boardIdentity }} disabled={disabled} visible={!focusPage} onMove={attemptBoardMove} view={history} premoveColor={premoveColor} allowPremove={allowPremove} />
+          <ChessBoard orientation={orientation} model={{ position: snapshot.position, identity: boardIdentity }} disabled={disabled} visible={!localHidden} onMove={attemptBoardMove} view={history} premoveColor={premoveColor} allowPremove={allowPremove} />
           {hostedGame && <ReactionStage hosted={hostedGame} />}
           {armedPremoveNotice && <p className="premove-plan" role="status">{armedPremoveNotice}</p>}
           {promotion && <section className="promotion-panel" aria-label="Promotion"><div className="promotion-options">{PROMOTIONS.map(piece => <button className="button quiet" type="button" key={piece.value} aria-label={piece.label} autoFocus={piece.value === 'q'} onClick={() => selectPromotion(piece.value)}><img alt="" width="36" height="36" src={pieceImage(snapshot.position.sideToMove, piece.value, pieceStyle)} /></button>)}<IconButton icon="close" label="Cancel promotion" onClick={() => setPromotion(null)} /></div></section>}
@@ -1483,13 +1494,13 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
         {hostedGame
           ? <>
               <div className="sidebar-tab-panel" role="tabpanel" id="move-list-panel" aria-labelledby="moves-tab" hidden={chatOpen}>
-                <MoveList moves={snapshot.checkpoint.rules.moves} selectedPly={history.ply} visible={!focusPage && !chatOpen} onSelect={history.select} />
+                <MoveList moves={snapshot.checkpoint.rules.moves} selectedPly={history.ply} visible={!localHidden && !chatOpen} onSelect={history.select} />
               </div>
               <div className="sidebar-tab-panel" role="tabpanel" id="chat-panel" aria-labelledby="chat-tab" hidden={!chatOpen}>
                 <SpectatorPanel hosted={hostedGame} hidden={!chatOpen} defaultName={hostedPlayerName} accountName={accountChatName(clerkUser)} />
               </div>
             </>
-          : <MoveList moves={snapshot.checkpoint.rules.moves} selectedPly={history.ply} visible={!focusPage} onSelect={history.select} />}
+          : <MoveList moves={snapshot.checkpoint.rules.moves} selectedPly={history.ply} visible={!localHidden} onSelect={history.select} />}
         <div className="match-status" hidden={hostedTurnOnly} data-tone={finalResult?.tone} data-generation={generationState}
           data-turn={!final && !history.reviewing ? snapshot.position.sideToMove : undefined}
           data-check={!final && !history.reviewing && checkColor !== undefined ? 'true' : undefined}

@@ -163,7 +163,9 @@ function partMarkup(markup: string, label: string): string {
  *   match, and no identifier of a match is a word of the screen.
  */
 function visibleWords(markup: string, label: string): string[] {
-  const part = partMarkup(markup, label);
+  // A closed disclosure shows its summary only, so the rest of its content
+  // is not visible copy of the default state.
+  const part = partMarkup(markup, label).replace(/<details\b(?![^>]*\bopen\b)[^>]*>\s*(<summary\b[^>]*>[\s\S]*?<\/summary>)[\s\S]*?<\/details>/g, '$1');
   const placeholders = [...part.matchAll(/placeholder="([^"]*)"/g)].map(match => match[1] ?? '');
   const text = part.replace(/<[^>]*>/g, ' ');
   return `${text} ${placeholders.join(' ')}`.match(/[a-z0-9]+/gi) ?? [];
@@ -190,10 +192,12 @@ describe('the visible copy of the profile panel', () => {
     // panel counted about fifty words before this change: the three removals
     // and their two notes carried their full visible labels.
     expect(words.length).toBeLessThanOrEqual(20);
-    // The measurement reads the visible copy of the panel, and it reads no
-    // name that only an icon action carries.
-    expect(words).toContain('Deleted');
-    expect(words).toContain('replays');
+    // The removals sit behind their own disclosure, and its summary names
+    // them. The notes of the removals are inside it.
+    expect(words).toContain('privacy');
+    const part = partMarkup(markup, 'Profile and history');
+    expect(part).toMatch(/<details[^>]*>\s*<summary>Data and privacy<\/summary>[\s\S]*Deleted player[\s\S]*shared replays[\s\S]*<\/details>/);
+    // The measurement reads no name that only an icon action carries.
     expect(words).not.toContain('Erase');
     expect(words).not.toContain('Delete');
     account.dispose();

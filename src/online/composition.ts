@@ -503,6 +503,17 @@ export interface OnlineComposition {
    */
   attachAndFocus(matchId: string, seat: Seat, credential?: OnlineCredential, selection?: ModelSelection | null): void;
   /**
+   * The last match that started for this browser, with a serial that grows
+   * with every start.
+   *
+   * A match starts when a queue assignment is committed, when a friend
+   * accepts an invitation of this browser, when a rematch is accepted or when
+   * this browser accepts an invitation. Several of these happen in the
+   * background, so the screen follows the serial to bring the new board into
+   * view. A match restored after a reload is not a start.
+   */
+  readonly startedMatch: { readonly matchId: string; readonly serial: number } | null;
+  /**
    * Resumes the durable matches of the current identity.
    *
    * Only the matches whose credential the browser still holds are resumed.
@@ -1237,6 +1248,8 @@ export function createOnlineComposition(options: OnlineCompositionOptions): Onli
   let ownedInvitationList: readonly FriendInvitation[] = [];
   /** True when the composition finished its construction. */
   let ready = false;
+  /** The last match that started for this browser. */
+  let startedMatch: { readonly matchId: string; readonly serial: number } | null = null;
 
   const workspace = createOnlineWorkspace({
     baseUrl,
@@ -3546,6 +3559,7 @@ export function createOnlineComposition(options: OnlineCompositionOptions): Onli
     const authority = credential ?? credentialFor(matchId, seat);
     if (!authority) return;
     const binding: OnlineSeatBinding = { matchId, seat, credential: authority };
+    startedMatch = { matchId, serial: (startedMatch?.serial ?? 0) + 1 };
     workspace.attach(binding);
     workspace.focus(matchId);
     // The seat keeps the private selection that was captured when the entry
@@ -4071,23 +4085,37 @@ export function createOnlineComposition(options: OnlineCompositionOptions): Onli
     scheduleHeartbeat();
   }
 
-  /** Renews the readiness lease of one entry and reads its answer. */
+  /**
+   * Renews the readiness lease of one entry and reads its answer.
+   *
+   * The composition calls this on every change of the workspace, and a live
+   * game changes far more often than the poll interval. An armed poll
+   * therefore keeps its time: restarting it on every change would starve the
+   * readiness lease of a waiting entry while another game of the owner is
+   * being played, and the service would expire the entry.
+   */
   function scheduleQueueWork(record: QueueRecord): void {
     if (suspended) return;
-    if (record.pollTimer !== null) {
-      timers.clearTimer(record.pollTimer);
-      record.pollTimer = null;
-    }
-    if (disposed) return;
-    const entry = record.state.entry;
-    if (!entry) return;
     // The entry keeps its lease while the owner decides. A waiting entry is
     // renewed in every phase in which it still waits, so the lease of the
     // service does not die while the owner weighs a retry against keeping the
     // search.
-    if (record.state.phase !== 'searching' && record.state.phase !== 'engine-unavailable') return;
+    const waiting = !disposed && Boolean(record.state.entry)
+      && (record.state.phase === 'searching' || record.state.phase === 'engine-unavailable');
+    if (!waiting) {
+      if (record.pollTimer !== null) {
+        timers.clearTimer(record.pollTimer);
+        record.pollTimer = null;
+      }
+      return;
+    }
+    if (record.pollTimer !== null) return;
     record.pollTimer = timers.setTimer(() => {
       record.pollTimer = null;
+      // The entry is read when the poll fires, so a replaced entry is the one
+      // that is renewed.
+      const entry = record.state.entry;
+      if (disposed || !entry) return;
       // The entry is renewed and read. The heartbeat keeps the readiness
       // lease alive while the owner waits.
       void queueClient.heartbeat(entry.entryId).catch(() => undefined);
@@ -4101,19 +4129,24 @@ export function createOnlineComposition(options: OnlineCompositionOptions): Onli
     }, ONLINE_QUEUE_POLL_INTERVAL_MS);
   }
 
-  /** Reports in for every attached match. */
+  /**
+   * Reports in for every attached match.
+   *
+   * The composition calls this on every change of the workspace, and a live
+   * game changes more often than the heartbeat interval. An armed beat
+   * therefore keeps its time: restarting it on every change would starve the
+   * heartbeat during active play, the presence lease would lapse and the
+   * opponent would see an active player as offline.
+   */
   function scheduleHeartbeat(): void {
-    if (suspended) return;
-    if (heartbeatTimer !== null) {
-      timers.clearTimer(heartbeatTimer);
-      heartbeatTimer = null;
-    }
-    if (disposed) return;
-    const attached = workspace.games;
-    if (attached.length === 0) return;
+    if (suspended || disposed) return;
+    if (heartbeatTimer !== null) return;
+    if (workspace.games.length === 0) return;
     heartbeatTimer = timers.setTimer(() => {
       heartbeatTimer = null;
-      for (const game of attached) {
+      // The games are read when the beat fires, so a match attached after
+      // the beat was armed reports in too.
+      for (const game of workspace.games) {
         const client = presenceClient(game.matchId, game.seat);
         if (!client) continue;
         void client.heartbeat().catch(() => {
@@ -4240,6 +4273,9 @@ export function createOnlineComposition(options: OnlineCompositionOptions): Onli
     },
     get accountSignedIn() {
       return accountParticipant?.credential?.kind === 'account';
+    },
+    get startedMatch() {
+      return startedMatch;
     },
     setAgent(next) {
       agent = next;

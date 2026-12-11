@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   onlineAppliedMoves,
+  onlineClockLabel,
   onlineConnectionText,
   onlineControlLabel,
+  onlineGameMeta,
+  onlineGameState,
   onlineGameTitle,
   onlinePositionFen,
   onlineResultText,
+  onlineSeatControlText,
   onlineSeatRows,
   onlineStatusText,
 } from './online-view';
@@ -84,6 +88,45 @@ describe('the compact control labels (UX-06)', () => {
 
   it('names the opponent of the focused match', () => {
     expect(onlineGameTitle(matchView(), 'white')).toBe('Stockfish 19 Lite · Engine · Stockfish 19 Lite (browser)');
+  });
+
+  it('names the browser engine once when the service already did', () => {
+    expect(onlineControlLabel({ kind: 'engine', modelLabel: 'Stockfish 19 Lite (browser)' })).toBe('Engine · Stockfish 19 Lite (browser)');
+  });
+
+  it('labels a board seat without repeating the name it already shows', () => {
+    const [white, black] = onlineSeatRows(matchView(), 'white');
+    expect(onlineSeatControlText(white!)).toBe('You');
+    // The engine seat is named "Stockfish 19 Lite" already.
+    expect(onlineSeatControlText(black!)).toBe('Browser engine');
+    const browser = onlineSeatRows(matchView({ seats: [
+      matchView().seats[0]!,
+      { seat: 'black', publicLabel: 'Stockfish 19 Lite', control: { kind: 'engine', modelLabel: 'Stockfish 19 Lite (browser)' }, controlEpoch: 1, illegalAttemptsSpent: 0, formatCorrectionsSpent: 0 },
+    ] }), 'white');
+    expect(onlineSeatControlText(browser[1]!)).toBe('Browser engine');
+    const agents = onlineSeatRows(matchView({ seats: [
+      { seat: 'white', publicLabel: 'Alice', control: { kind: 'agent', modelLabel: 'Claude' }, controlEpoch: 1, illegalAttemptsSpent: 0, formatCorrectionsSpent: 0 },
+      { seat: 'black', publicLabel: 'Bob', control: { kind: 'human' }, controlEpoch: 1, illegalAttemptsSpent: 0, formatCorrectionsSpent: 0 },
+    ] }), 'white');
+    expect(onlineSeatControlText(agents[0]!)).toBe('You · Agent · Claude');
+    expect(onlineSeatControlText(agents[1]!)).toBe('');
+  });
+});
+
+describe('the line of a game in the list', () => {
+  it('names the seat, the clock and whose move it is', () => {
+    expect(onlineClockLabel(matchView())).toBe('5+2');
+    expect(onlineGameMeta(matchView(), 'black')).toBe('White · 5+2 · Their move');
+    expect(onlineGameMeta(matchView({ yourSeat: 'black' }), 'black')).toBe('Black · 5+2 · Your move');
+    expect(onlineGameMeta(matchView({ yourSeat: null }), 'black')).toBe('Watching · 5+2 · Their move');
+  });
+
+  it('names the result of a finished game from the side of the owner', () => {
+    const won = matchView({ status: 'completed', result: { kind: 'win', winner: 'white', reason: 'checkmate' } });
+    expect(onlineGameState(won, null)).toBe('You won');
+    expect(onlineGameState({ ...won, yourSeat: 'black' }, null)).toBe('You lost');
+    expect(onlineGameState(matchView({ status: 'completed', result: { kind: 'draw', winner: null, reason: 'agreement' } }), null)).toBe('Draw');
+    expect(onlineGameState(matchView({ status: 'aborted', result: { kind: 'abort', winner: null, reason: 'abort' } }), null)).toBe('Aborted');
   });
 });
 

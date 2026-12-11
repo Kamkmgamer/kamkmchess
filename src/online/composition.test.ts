@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createOnlineComposition, OnlineQueueIdentityChangedError, OnlineQueueLockUnavailableError } from './composition';
+import { createOnlineComposition, ONLINE_PRESENCE_HEARTBEAT_MS, OnlineQueueIdentityChangedError, OnlineQueueLockUnavailableError } from './composition';
 import { createFriendSecretStore } from './friend-secrets';
 import type { QueueEntry } from './contracts';
 import type { ModelSelection } from '../controller/index.js';
@@ -400,6 +400,14 @@ describe('the online composition wires the product (B-2, B-5, B-7, B-12)', () =>
     expect(fallback).toBeDefined();
     expect(composition.workspace.games.map(game => game.matchId)).toContain('match-00000001');
     expect(composition.workspace.focusedMatchId).toBe('match-00000001');
+    // The start is published, so the screen brings the new board into view.
+    expect(composition.startedMatch).toEqual({ matchId: 'match-00000001', serial: 1 });
+    composition.dispose();
+  });
+
+  it('publishes no start before a match starts', () => {
+    const { composition } = createComposition();
+    expect(composition.startedMatch).toBeNull();
     composition.dispose();
   });
 
@@ -475,6 +483,47 @@ describe('the online composition wires the product (B-2, B-5, B-7, B-12)', () =>
     await settle();
     const after = wires.filter(wire => wire.path.endsWith('/heartbeat')).length;
     expect(after).toBeGreaterThan(before);
+    composition.dispose();
+  });
+
+  it('keeps the armed presence heartbeat while the match keeps changing', async () => {
+    // Every update of a live match changes the workspace. The heartbeat is
+    // armed once and keeps its time: re-arming it on every change would
+    // starve it during quick play, and the opponent would see an active
+    // player as offline once the presence lease lapsed.
+    const armed: number[] = [];
+    let cleared = 0;
+    const pending = new Map<number, () => void>();
+    let next = 0;
+    const timers = {
+      setTimer(callback: () => void, delayMs: number) {
+        const handle = next;
+        next += 1;
+        pending.set(handle, callback);
+        armed.push(delayMs);
+        return handle;
+      },
+      clearTimer(handle: unknown) {
+        if (pending.delete(handle as number)) cleared += 1;
+      },
+    };
+    const { composition } = createComposition({ timers });
+    await composition.enterQueue({ control: { kind: 'human' }, timeControl });
+    for (const callback of [...pending.values()]) callback();
+    pending.clear();
+    await settle();
+    expect(composition.workspace.games.length).toBe(1);
+    const matchId = composition.workspace.games[0]!.matchId;
+    const beatsBefore = armed.filter(delay => delay === ONLINE_PRESENCE_HEARTBEAT_MS).length;
+    const clearedBefore = cleared;
+    expect(beatsBefore).toBeGreaterThan(0);
+    for (let index = 0; index < 5; index += 1) {
+      composition.workspace.focus(null);
+      composition.workspace.focus(matchId);
+    }
+    await settle();
+    expect(armed.filter(delay => delay === ONLINE_PRESENCE_HEARTBEAT_MS).length).toBe(beatsBefore);
+    expect(cleared).toBe(clearedBefore);
     composition.dispose();
   });
 

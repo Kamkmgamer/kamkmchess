@@ -62,13 +62,17 @@ test('a guest opens the published invitation link and previews the exact invitat
   expect(invitationId.length).toBeGreaterThan(7);
 
   // The published link opens the online screen with that exact invitation.
-  const guest = await page.context().newPage();
+  // The guest is another browser: a page of the inviter's own browser owns
+  // the invitation, and the inviter never accepts its own game.
+  const guestContext = await page.context().browser()!.newContext();
+  const guest = await guestContext.newPage();
   await guest.goto(`/invite/${invitationId}`);
   await expect(guest.getByRole('region', { name: 'Online play' })).toBeVisible();
   await expect(guest.getByLabel('Invitation code')).toHaveValue(invitationId);
   // The preview shows the inviter of that invitation.
   await expect(guest.getByRole('status').filter({ hasText: 'Guest' })).toBeVisible();
   await expect(guest.getByRole('button', { name: 'Accept' })).toBeEnabled();
+  await guestContext.close();
 });
 
 test('a guest creates a friend link and the other guest joins the game', async ({ browser }) => {
