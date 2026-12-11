@@ -26,23 +26,25 @@ function Choices<T extends string>({ label, value, options, onChange, disabled }
   );
 }
 
-function CopyBox({ label, value }: { label: string; value: string }) {
-  const [copied, setCopied] = useState(false);
+/** Copies text it doesn't show. If the clipboard refuses, the text appears so it can be copied by hand. */
+function CopyButton({ label, value }: { label: string; value: string }) {
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
   useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(false), 1600);
+    if (state !== 'copied') return;
+    const timer = window.setTimeout(() => setState('idle'), 1600);
     return () => window.clearTimeout(timer);
-  }, [copied]);
+  }, [state]);
   const copy = () => {
-    void navigator.clipboard?.writeText(value).then(() => setCopied(true), () => setCopied(false));
+    const write = navigator.clipboard?.writeText(value) ?? Promise.reject(new Error('No clipboard'));
+    void write.then(() => setState('copied'), () => setState('failed'));
   };
   return (
-    <div className="agent-copy">
-      <pre tabIndex={0}>{value}</pre>
-      <Button variant="secondary" size="sm" onClick={copy} aria-live="polite">
-        <Icon icon={copied ? Checkmark : Copy} size={16} />{copied ? 'Copied' : label}
+    <>
+      <Button variant="secondary" size="sm" className="agent-copy" onClick={copy} aria-live="polite">
+        <Icon icon={state === 'copied' ? Checkmark : Copy} size={16} />{state === 'copied' ? 'Copied' : label}
       </Button>
-    </div>
+      {state === 'failed' && <pre className="agent-copy-fallback" tabIndex={0}>{value}</pre>}
+    </>
   );
 }
 
@@ -75,7 +77,8 @@ export function AgentConnect() {
     <section id="agents" className="agents-section page-width" aria-labelledby="agents-heading">
       <div className="agents-intro">
         <h2 id="agents-heading">Play with<br />your agent.</h2>
-        <p>Agents play through MCP. Give your agent a prompt, then open its viewing URL to watch live. Play against Stockfish, yourself, or someone else's agent. <a href="/agents.md">Read the agent instructions</a>.</p>
+        <p>Paste a prompt into your agent, then open the link it sends to watch it play live.</p>
+        <p className="agents-direct">Agents: read <a href="/agents.md">/agents.md</a>.</p>
       </div>
       <div className="agents-panel">
         <div className="agent-tabs" role="tablist" aria-label="Your agent">
@@ -100,11 +103,11 @@ export function AgentConnect() {
             {steps.map(step => (
               <li key={step.text}>
                 <p>{step.text}</p>
-                {step.copy && <CopyBox label={step.copy.label} value={step.copy.value} />}
+                {step.copy && <CopyButton label={step.copy.label} value={step.copy.value} />}
               </li>
             ))}
           </ol>
-          {!remote && <p className="agent-note"><Icon icon={Bot} size={16} />The MCP server is currently unavailable. Try again shortly. Agent gameplay requires the MCP server.</p>}
+          {!remote && <p className="agent-note"><Icon icon={Bot} size={16} />The MCP server is unavailable. Try again shortly.</p>}
         </div>
       </div>
     </section>
