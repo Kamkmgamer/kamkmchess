@@ -6,7 +6,13 @@
 }
 :root[data-view-transition='reveal']::view-transition-new(root) { z-index: 1; }
 
-/* The ring on the circle's edge: grows with it and fades as it lands. */
+/* While a new look is applied (view-transition.ts applyLook), nothing transitions from the old colours. */
+:root[data-look-change],
+:root[data-look-change] *,
+:root[data-look-change] *::before,
+:root[data-look-change] *::after { transition: none !important; }
+
+/* The ring on the circle's edge: view-transition.ts grows its snapshot with the circle and fades it as it lands. */
 .view-transition-ring {
   position: fixed;
   left: var(--ring-x);
@@ -19,11 +25,6 @@
   pointer-events: none;
   z-index: 2147483647;
   view-transition-name: kc-reveal-ring;
-  animation: view-transition-ring 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-@keyframes view-transition-ring {
-  from { transform: scale(0); opacity: 1; }
-  to { transform: scale(1); opacity: 0; }
 }
 ::view-transition-group(kc-reveal-ring) { z-index: 2; animation: none; }
 ::view-transition-new(kc-reveal-ring) { animation: none; }

@@ -37,14 +37,33 @@ function origin(): Point {
 }
 
 /**
+ * Applies a new look with CSS transitions off. Without this, every element that transitions its
+ * colours (a few hundred) starts its own transition: inside the circle they would still be fading
+ * from the old colours, and their per-frame restyling and transition events take most of the
+ * main thread while the circle opens.
+ */
+function applyLook(update: () => void): void {
+  const root = document.documentElement;
+  root.dataset.lookChange = '';
+  try {
+    flushSync(update);
+    // style the new look now, while transitions are off, so no transition starts from the old colours
+    void root.offsetWidth;
+  } finally {
+    delete root.dataset.lookChange;
+  }
+}
+
+/**
  * `onReady` runs only when the transition animates; `onDone` runs once it ends either way, including
  * when it is skipped (a second change during the first, or a capture error), so cleanup goes there.
  */
 function run(kind: 'reveal' | 'board', update: () => void, onReady?: () => void, onDone?: () => void): void {
-  if (!canAnimate()) { update(); onDone?.(); return; }
+  const apply = kind === 'reveal' ? () => applyLook(update) : () => flushSync(update);
+  if (!canAnimate()) { if (kind === 'reveal') apply(); else update(); onDone?.(); return; }
   const root = document.documentElement;
   root.dataset.viewTransition = kind;
-  const transition = (document as TransitionDocument).startViewTransition!(() => flushSync(update));
+  const transition = (document as TransitionDocument).startViewTransition!(apply);
   if (onReady) transition.ready.then(onReady, () => undefined);
   const done = () => {
     if (root.dataset.viewTransition === kind) delete root.dataset.viewTransition;
@@ -68,9 +87,16 @@ export function revealChange(update: () => void): void {
     ring.style.setProperty('--ring-r', `${radius}px`);
     document.body.append(ring);
   }, () => {
+    const timing = { duration: REVEAL_MS, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' };
     document.documentElement.animate(
       { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
-      { duration: REVEAL_MS, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', pseudoElement: '::view-transition-new(root)' },
+      { ...timing, pseudoElement: '::view-transition-new(root)' },
+    );
+    // The ring element stays still; only its snapshot grows and fades. Animating the element itself
+    // changes its box every frame, and the browser restyles the whole page to follow a named element.
+    document.documentElement.animate(
+      { transform: ['scale(0)', 'scale(1)'], opacity: [1, 0] },
+      { ...timing, fill: 'both', pseudoElement: '::view-transition-new(kc-reveal-ring)' },
     );
   }, () => {
     // also when the transition was skipped, or a stale ring would share its name with the next one and abort it
