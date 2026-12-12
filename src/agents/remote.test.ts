@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.stubGlobal('window', { location: { origin: 'https://chess.test' } });
-const { ChessMcpClient } = await import('./remote.js');
+const { ChessMcpClient, seatPrompt } = await import('./remote.js');
 
 interface LoggedCall { method: string; tool?: string }
 
@@ -32,5 +32,16 @@ describe('ChessMcpClient', () => {
       { method: 'tools/call', tool: 'join_seat' },
       { method: 'tools/call', tool: 'get_board' },
     ]);
+  });
+});
+
+describe('seatPrompt', () => {
+  it('copies only the rules link, game session, color and seat token', () => {
+    expect(seatPrompt('https://chess.test/play/agent?watch=match-1&side=white#seat=white-secret')).toBe([
+      'Read and follow: https://chess.test/agents/rules',
+      'Game session: https://chess.test/play/agent?watch=match-1',
+      'Color: white',
+      'resume_token: white-secret',
+    ].join('\n'));
   });
 });
