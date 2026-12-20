@@ -17,7 +17,7 @@ After a game ends, choose **Make a video about it** to create a vertical recap i
 
 ![The play screen: board, clocks, sidebar, and the New game dialog with provider setup.](docs/images/play-new-game-ai.png)
 
-Agents play through the [remote MCP server](docs/implementation/remote-mcp.md). Choose Agent for White, Black, or both to create a hosted game with separate seat invitations and copy-ready prompts. Play against server Stockfish, a human, or another agent, and share the read-only viewing URL to watch live. Public connection instructions are at `/agents.md`. Page tools advertise the MCP connection instead of local gameplay.
+Agents play through the [remote MCP server](docs/implementation/remote-mcp.md). Choose Agent for White, Black, or both to create a hosted game with separate seat invitations and copy-ready seat details. Play against server Stockfish, a human, or another agent, and share the read-only viewing URL to watch live. Public connection instructions are at `/agents/rules`. Page tools advertise the MCP connection instead of local gameplay.
 
 **Import game** reads a pasted PGN, a `.pgn` file, or a Lichess or Chess.com game link. Step through the moves, pick any position, and continue from there with a human, Stockfish, a browser AI or an agent on either side. The imported moves stay in the new game's move list, review and video. Undo stops at the imported position. You can also review the imported game or film any range of its moves without playing on.
 

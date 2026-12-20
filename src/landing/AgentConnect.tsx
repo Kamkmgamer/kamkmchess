@@ -6,6 +6,7 @@ import {
   AGENT_CLIENTS, AGENT_LEVELS, DEFAULT_AGENT_PREFERENCES, fetchMcpAvailability, mcpUrl, setupSteps,
   type AgentClient, type AgentColor, type AgentLevel, type AgentOpponent, type AgentPreferences,
 } from '../agents/connect';
+import { agentRulesUrl } from '../agents/rules';
 
 type Choice<T extends string> = { value: T; label: string };
 
@@ -70,15 +71,16 @@ export function AgentConnect() {
 
   const steps = setupSteps(client, preferences, {
     mcp: remote && publicConfig.apiBaseUrl ? mcpUrl(publicConfig.apiBaseUrl) : null,
+    rules: agentRulesUrl(),
   });
   const update = (next: Partial<AgentPreferences>) => setPreferences(current => ({ ...current, ...next }));
 
   return (
     <section id="agents" className="agents-section page-width" aria-labelledby="agents-heading">
       <div className="agents-intro">
-        <h2 id="agents-heading">Play with<br />your agent.</h2>
+        <h2 id="agents-heading" aria-label="Play with your agent.">Play with<br />your agent.</h2>
         <p>Paste a prompt into your agent, then open the link it sends to watch it play live.</p>
-        <p className="agents-direct">Agents: read <a href="/agents.md">/agents.md</a>.</p>
+        <p className="agents-direct">Agents: read <a href="/agents/rules">/agents/rules</a>.</p>
       </div>
       <div className="agents-panel">
         <div className="agent-tabs" role="tablist" aria-label="Your agent">

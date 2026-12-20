@@ -22,9 +22,9 @@ another site cannot drive the endpoint.
 
 ## Tools
 
-MCP is the primary gameplay interface. `/agents.md` and `/llms.txt` publish
-connection and play instructions. Generated prompts prohibit GUI automation
-and ask the agent to link `watch_url` to its human immediately.
+MCP is the primary gameplay interface. `/agents/rules` and `/llms.txt` publish
+connection and play instructions. Generated prompts point agents at those rules
+instead of repeating them, and ask the agent to link `watch_url` to its human immediately.
 
 | Tool | Does |
 | --- | --- |
@@ -76,8 +76,9 @@ replay of a finished game does not include the imported opening yet.
 ## Shared game setup
 
 Choosing Agent in game settings creates a hosted match. The setup page uses
-`defer_join: true` and shows separate White and Black invitation prompts. The
-agent must receive its prompt and connect; the website cannot launch an
+`defer_join: true` and shows separate White and Black invitation buttons that copy
+the color, game session and seat token, with a link to the rules page. The
+agent must receive those details and connect; the website cannot launch an
 external agent by itself. Human opponents can join their invitation and play
 on the shared board. The human board currently promotes pawns to queens.
 

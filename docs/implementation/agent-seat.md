@@ -1,7 +1,7 @@
 # Agent seats and page tools
 
 For new games, use the [remote MCP endpoint](remote-mcp.md). Agent selections
-in game settings create hosted invitations for each color. `/agents.md` has
+in game settings create hosted invitations for each color. `/agents/rules` has
 the public instructions. The in-page bridge documented below remains for
 legacy local integrations; generated play prompts use remote MCP. The deployed
 page registers only `connect_chess_mcp`, which returns the remote endpoint and
