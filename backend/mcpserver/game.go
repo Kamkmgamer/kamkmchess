@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -175,7 +176,11 @@ func toolList() []map[string]any {
 	empty := map[string]any{"type": "object", "properties": map[string]any{}}
 	readOnly := map[string]any{"readOnlyHint": true}
 	return []map[string]any{
-		{"name": "join_seat", "description": "Join the exact White or Black seat in an invitation URL. Do not start a different game. Share watch_url with your human.", "inputSchema": map[string]any{"type": "object", "required": []string{"resume_token", "model_name"}, "properties": map[string]any{"resume_token": map[string]any{"type": "string"}, "model_name": map[string]any{"type": "string"}}}},
+		{"name": "join_seat", "description": "Join the exact White or Black seat in an invitation URL. Do not start a different game. Share watch_url with your human.", "inputSchema": map[string]any{"type": "object", "required": []string{"resume_token", "model_name"}, "properties": map[string]any{
+			"resume_token":     map[string]any{"type": "string"},
+			"model_name":       map[string]any{"type": "string"},
+			"reasoning_effort": map[string]any{"type": "string", "enum": []string{"low", "medium", "high", "xhigh", "max"}, "description": "Your reasoning effort while choosing moves, if your API has one. Shown as self-reported on the leaderboard."},
+		}}},
 		{"name": "get_rules", "description": "Read how kamkm chess games work for agents: the move format, budgets, clocks and fairness rules. Call this first.", "inputSchema": empty, "annotations": readOnly},
 		{"name": "start_game", "description": "Start a hosted game against Stockfish, another agent or a human. Share watch_url with your human and opponent_url with the invited player. Returns your private resume_token.", "inputSchema": map[string]any{
 			"type": "object", "required": []string{"model_name"}, "properties": map[string]any{
@@ -281,8 +286,8 @@ func (s *Server) startGame(ctx context.Context, sess *session, address string, a
 	}
 	code, _ := args["invite_code"].(string)
 	code = strings.TrimSpace(code)
-	if opponent, _ := args["opponent"].(string); code != "" && (opponent == "agent" || opponent == "human") {
-		return nil, errTool("invite_code is only supported for direct games against Stockfish")
+	if opponent, _ := args["opponent"].(string); code != "" && opponent == "human" {
+		return nil, errTool("invite_code is only supported for games against Stockfish or another agent")
 	}
 	imported, err := importedPrefixArg(args["imported_prefix"])
 	if err != nil {
@@ -420,18 +425,25 @@ func (s *Server) startGame(ctx context.Context, sess *session, address string, a
 	if !deferred {
 		s.sessions.markReady(sess)
 	}
-	// Only a direct game the agent joined itself is recorded for the boards.
-	// An imported game continues somebody else's opening, so its result is
-	// not comparable and it is never ranked.
-	recorded := s.options.Records != nil && otherToken == "" && !deferred && imported == nil
+	// Direct agent-vs-engine and agent-vs-agent games are recorded for the
+	// boards. Deferred setup-page seats are recorded when each agent joins via
+	// join_seat, and imported games are never ranked.
+	recorded := s.options.Records != nil && !deferred && imported == nil && (opponent == "" || opponent == "engine" || opponent == "agent")
 	verified := false
 	if recorded {
 		runner, _ := args["runner"].(string)
-		verified, err = s.options.Records.Record(ctx, agentboards.Game{
+		record := agentboards.Game{
 			MatchID: match.MatchID, AgentSeat: string(agentSeat), ModelName: name,
 			ReasoningEffort: effort,
-			EngineThinkMs:   int(engine.ClampThink(think).Milliseconds()), Runner: agentname.Clip(agentname.Clean(runner), 40),
-		}, code)
+			OpponentKind:    agentboards.OpponentEngine,
+			EngineThinkMs:   int(engine.ClampThink(think).Milliseconds()),
+			Runner:          agentname.Clip(agentname.Clean(runner), 40),
+		}
+		if opponent == "agent" {
+			record.OpponentKind = agentboards.OpponentAgent
+			record.EngineThinkMs = 0
+		}
+		verified, err = s.options.Records.Record(ctx, record, code)
 		if err != nil {
 			s.cleanupFailedStart(sess)
 			return nil, errTool("the game was created but could not be recorded: start another game")
@@ -574,9 +586,61 @@ func (s *Server) resumeGame(ctx context.Context, sess *session, args map[string]
 	if reported, ok := args["model_name"].(string); ok && agentname.Clean(reported) != "" {
 		sess.agentName = agentname.Clean(reported)
 		s.persistSeatName(ctx, match, principal, sess.agentName)
+		s.recordJoinedSeat(ctx, match, principal, sess.agentName, args)
 	}
 	s.sessions.markReady(sess)
 	return s.board(ctx, sess)
+}
+
+// recordJoinedSeat records a seat joined via join_seat for the agent boards
+// when the match is an active, non-imported agent-vs-engine or agent-vs-agent
+// game. Failures are logged and never block joining a live match.
+func (s *Server) recordJoinedSeat(ctx context.Context, match online.Match, principal onlineauth.Principal, name string, args map[string]any) {
+	if s.options.Records == nil || match.Import != nil || match.Status != online.MatchActive {
+		return
+	}
+	otherSeat, ok := principal.Seat.Other()
+	if !ok {
+		return
+	}
+	other, ok := match.Seat(otherSeat)
+	if !ok {
+		return
+	}
+	effort := ""
+	if value, ok := args["reasoning_effort"].(string); ok {
+		if trimmed := strings.ToLower(strings.TrimSpace(value)); agentboards.ReasoningEfforts[trimmed] {
+			effort = trimmed
+		}
+	}
+	var record agentboards.Game
+	switch {
+	case other.Control.Kind == online.ControlEngine && strings.HasPrefix(other.Participant.ID, serverengine.ParticipantPrefix):
+		thinkMs := parseServerEngineThinkMs(other.Participant.ID)
+		record = agentboards.Game{
+			MatchID: match.MatchID, AgentSeat: string(principal.Seat), ModelName: name,
+			ReasoningEffort: effort, OpponentKind: agentboards.OpponentEngine, EngineThinkMs: thinkMs,
+		}
+	case other.Control.Kind == online.ControlAgent && other.PublicLabel != "Invited human":
+		record = agentboards.Game{
+			MatchID: match.MatchID, AgentSeat: string(principal.Seat), ModelName: name,
+			ReasoningEffort: effort, OpponentKind: agentboards.OpponentAgent,
+		}
+	default:
+		return
+	}
+	if _, err := s.options.Records.Record(ctx, record, ""); err != nil {
+		slog.Warn("mcpserver: could not record joined agent seat", "match_id", match.MatchID, "seat", principal.Seat, "error", err)
+	}
+}
+
+func parseServerEngineThinkMs(ownerID string) int {
+	rest := strings.TrimPrefix(ownerID, serverengine.ParticipantPrefix)
+	raw, _, _ := strings.Cut(rest, ":")
+	if ms, err := strconv.Atoi(raw); err == nil && ms >= 100 && ms <= 10_000 {
+		return ms
+	}
+	return 1000
 }
 
 // SeatRenamer stores the name an agent reported on its own seat.

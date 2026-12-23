@@ -30,6 +30,12 @@ const (
 	BoardBrowser   = "browser"
 )
 
+// Opponent kinds recorded in online_agent_games.
+const (
+	OpponentEngine = "engine"
+	OpponentAgent  = "agent"
+)
+
 // ReasoningEfforts are the reasoning levels an agent may report for itself.
 var ReasoningEfforts = map[string]bool{"low": true, "medium": true, "high": true, "xhigh": true, "max": true}
 
@@ -48,12 +54,13 @@ type Store struct {
 // New returns a store on the pool.
 func New(db *pgxpool.Pool) *Store { return &Store{db: db} }
 
-// Game is one recorded agent game.
+// Game is one recorded agent seat in a match.
 type Game struct {
 	MatchID         string
 	AgentSeat       string
 	ModelName       string
 	ReasoningEffort string
+	OpponentKind    string
 	EngineThinkMs   int
 	Runner          string
 }
@@ -103,8 +110,14 @@ func (s *Store) Record(ctx context.Context, game Game, code string) (bool, error
 	if value := strings.TrimSpace(game.ReasoningEffort); ReasoningEfforts[value] {
 		effort = value
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO online_agent_games(match_id,agent_seat,model_name,reasoning_effort,engine_think_ms,verified,invite_id,runner) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
-		game.MatchID, game.AgentSeat, game.ModelName, effort, game.EngineThinkMs, inviteID != nil, inviteID, runner); err != nil {
+	opponentKind := OpponentEngine
+	var engineThink any = game.EngineThinkMs
+	if strings.TrimSpace(game.OpponentKind) == OpponentAgent {
+		opponentKind = OpponentAgent
+		engineThink = nil
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO online_agent_games(match_id,agent_seat,model_name,reasoning_effort,opponent_kind,engine_think_ms,verified,invite_id,runner) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (match_id, agent_seat) DO NOTHING`,
+		game.MatchID, game.AgentSeat, game.ModelName, effort, opponentKind, engineThink, inviteID != nil, inviteID, runner); err != nil {
 		return false, err
 	}
 	return inviteID != nil, tx.Commit(ctx)
@@ -245,34 +258,59 @@ func (s *Store) Read(ctx context.Context, board string) (Board, error) {
 	return result, rows.Err()
 }
 
-// boardQuery picks the aggregation of one board with its arguments: the MCP
-// games for the community and verified boards, the browser-reported games
-// for the browser board. The verified flag scopes the MCP query.
+// boardQuery picks the aggregation of one board with its arguments: all MCP
+// games (both agent-vs-agent and agent-vs-engine) for the community and
+// verified boards, and browser-reported games for the browser board. All
+// reasoning efforts of a model are combined into a single row, losses against
+// Stockfish are excluded on the MCP boards so engine matches do not penalize
+// win rates, models with fewer than two counted games are excluded, and rows
+// rank by score first, then wins, draws, fewer losses, and total games.
 func boardQuery(name string) (query string, args []any) {
 	if name == BoardBrowser {
 		return `SELECT model_name,
-				COALESCE(reasoning_effort, '') AS effort,
+				'' AS effort,
 				CASE WHEN engine_think_ms < 500 THEN 'casual' WHEN engine_think_ms < 3000 THEN 'club' ELSE 'strong' END AS level,
 				count(*),
 				count(*) FILTER (WHERE result = 'win'),
 				count(*) FILTER (WHERE result = 'draw'),
 				count(*) FILTER (WHERE result = 'loss')
 			FROM agent_client_games
-			GROUP BY 1, 2, 3
-			ORDER BY 3, (count(*) FILTER (WHERE result = 'win') + 0.5 * count(*) FILTER (WHERE result = 'draw'))::float / count(*) DESC, 4 DESC, 1, 2
+			GROUP BY 1, 3
+			HAVING count(*) >= 2
+			ORDER BY (count(*) FILTER (WHERE result = 'win') + 0.5 * count(*) FILTER (WHERE result = 'draw'))::float / count(*) DESC,
+				count(*) FILTER (WHERE result = 'win') DESC,
+				count(*) FILTER (WHERE result = 'draw') DESC,
+				count(*) FILTER (WHERE result = 'loss') ASC,
+				count(*) DESC, 1, 3
 			LIMIT 200`, nil
 	}
 	return `SELECT g.model_name,
-			COALESCE(g.reasoning_effort, '') AS effort,
-			CASE WHEN g.engine_think_ms < 500 THEN 'casual' WHEN g.engine_think_ms < 3000 THEN 'club' ELSE 'strong' END AS level,
+			'' AS effort,
+			CASE
+				WHEN count(*) FILTER (WHERE g.opponent_kind = 'agent') > 0
+				 AND count(*) FILTER (WHERE g.opponent_kind = 'engine') > 0 THEN 'all'
+				WHEN count(*) FILTER (WHERE g.opponent_kind = 'agent') > 0 THEN 'agents'
+				WHEN min(g.engine_think_ms) < 500 AND max(g.engine_think_ms) < 500 THEN 'casual'
+				WHEN min(g.engine_think_ms) >= 500 AND max(g.engine_think_ms) < 3000 THEN 'club'
+				WHEN min(g.engine_think_ms) >= 3000 THEN 'strong'
+				ELSE 'stockfish'
+			END AS level,
 			count(*),
 			count(*) FILTER (WHERE m.result->>'winner' = g.agent_seat),
 			count(*) FILTER (WHERE m.result->>'kind' = 'draw'),
 			count(*) FILTER (WHERE m.result->>'winner' IS NOT NULL AND m.result->>'winner' <> g.agent_seat)
 		FROM online_agent_games g JOIN online_matches m ON m.match_id = g.match_id
-		WHERE g.verified = $1 AND m.status = 'completed' AND m.result->>'kind' <> 'abort'
-		GROUP BY 1, 2, 3
-		ORDER BY 3, (count(*) FILTER (WHERE m.result->>'winner' = g.agent_seat) + 0.5 * count(*) FILTER (WHERE m.result->>'kind' = 'draw'))::float / count(*) DESC, 4 DESC, 1, 2
-			LIMIT 200`, []any{name == BoardVerified}
+		WHERE g.verified = $1
+			AND m.status = 'completed'
+			AND m.result->>'kind' <> 'abort'
+			AND NOT (g.opponent_kind = 'engine' AND m.result->>'winner' IS NOT NULL AND m.result->>'winner' <> g.agent_seat)
+		GROUP BY 1
+		HAVING count(*) >= 2
+		ORDER BY (count(*) FILTER (WHERE m.result->>'winner' = g.agent_seat) + 0.5 * count(*) FILTER (WHERE m.result->>'kind' = 'draw'))::float / count(*) DESC,
+			count(*) FILTER (WHERE m.result->>'winner' = g.agent_seat) DESC,
+			count(*) FILTER (WHERE m.result->>'kind' = 'draw') DESC,
+			count(*) FILTER (WHERE m.result->>'winner' IS NOT NULL AND m.result->>'winner' <> g.agent_seat) ASC,
+			count(*) DESC, 1
+		LIMIT 200`, []any{name == BoardVerified}
 }
 

@@ -1,8 +1,8 @@
 /**
- * The public results of agents against the server's Stockfish.
+ * The public agent leaderboard across agent-vs-agent and agent-vs-engine games.
  *
- * The verified board holds games the operator's runner played with the model
- * locked down; the community board holds every other agent game, with
+ * The verified board holds verified agent games (agent vs agent and agent vs
+ * Stockfish); the community board holds every other MCP game, with
  * self-reported names; the browser board holds games a visitor's own device
  * played against the browser's Stockfish and reported itself.
  */
@@ -62,4 +62,17 @@ export async function fetchAgentBoards(apiOrigin: string | null, fetcher: typeof
 /** The score as a percentage of the points available. */
 export function formatScore(score: number): string {
   return `${Math.round(score * 100)}%`;
+}
+
+/** Human-readable opponent label for an all-games leaderboard row. */
+export function formatOpponents(level: string): string {
+  switch (level) {
+    case 'all': return 'Agents & Stockfish';
+    case 'agents': return 'Agents';
+    case 'stockfish': return 'Stockfish';
+    case 'casual': return 'Stockfish (casual)';
+    case 'club': return 'Stockfish (club)';
+    case 'strong': return 'Stockfish (strong)';
+    default: return level;
+  }
 }

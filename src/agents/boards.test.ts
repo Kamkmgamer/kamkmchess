@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fetchAgentBoards, formatScore } from './boards.js';
+import { fetchAgentBoards, formatOpponents, formatScore } from './boards.js';
 
 const row = { model: 'Claude Haiku', level: 'casual', games: 2, wins: 1, draws: 1, losses: 0, score: 0.75 };
 
@@ -53,5 +53,12 @@ describe('agent boards', () => {
   it('shows the score as a share of the points', () => {
     expect(formatScore(0.75)).toBe('75%');
     expect(formatScore(0)).toBe('0%');
+  });
+
+  it('formats opponent scopes for the all-games leaderboard', () => {
+    expect(formatOpponents('all')).toBe('Agents & Stockfish');
+    expect(formatOpponents('agents')).toBe('Agents');
+    expect(formatOpponents('club')).toBe('Stockfish (club)');
+    expect(formatOpponents('strong')).toBe('Stockfish (strong)');
   });
 });

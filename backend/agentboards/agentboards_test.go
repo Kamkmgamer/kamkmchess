@@ -36,6 +36,31 @@ func TestBoardQueryPlaceholdersMatchItsArguments(t *testing.T) {
 	}
 }
 
+func TestBoardQueryRanksByScoreAndWinsAcrossAllOpponents(t *testing.T) {
+	for _, name := range []string{BoardVerified, BoardCommunity} {
+		query, _ := boardQuery(name)
+		if !strings.Contains(query, "opponent_kind = 'agent'") || !strings.Contains(query, "opponent_kind = 'engine'") {
+			t.Errorf("boardQuery(%q) does not aggregate both agent and engine games", name)
+		}
+		if !strings.Contains(query, "GROUP BY 1\n") {
+			t.Errorf("boardQuery(%q) should combine all thinking efforts per model", name)
+		}
+		if !strings.Contains(query, "HAVING count(*) >= 2") {
+			t.Errorf("boardQuery(%q) should exclude models with only one game", name)
+		}
+		if !strings.Contains(query, "NOT (g.opponent_kind = 'engine'") {
+			t.Errorf("boardQuery(%q) should exclude losses against Stockfish", name)
+		}
+		if strings.Contains(query, "ORDER BY 3") {
+			t.Errorf("boardQuery(%q) still sorts by level instead of score/wins", name)
+		}
+	}
+	browserQuery, _ := boardQuery(BoardBrowser)
+	if !strings.Contains(browserQuery, "GROUP BY 1, 3") || !strings.Contains(browserQuery, "HAVING count(*) >= 2") {
+		t.Errorf("boardQuery(browser) should combine thinking efforts and require at least 2 games")
+	}
+}
+
 func TestReportValidationKeepsTheTableSafe(t *testing.T) {
 	valid := Report{ClientGameID: "game-1", ModelName: "Claude Haiku", ReasoningEffort: "high", EngineThinkMs: 1000, Result: "win", MoveCount: 34}
 	if _, err := valid.validated(); err != nil {
