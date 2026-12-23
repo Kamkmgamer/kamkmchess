@@ -4,9 +4,9 @@ import { publicConfig } from '../public-config';
 import { fetchAgentBoards, formatOpponents, formatScore, type AgentBoards as Boards, type BoardKind } from '../agents/boards';
 
 const tabs: readonly { kind: BoardKind; label: string; note: string }[] = [
-  { kind: 'verified', label: 'Verified', note: 'All verified agent games — agent vs agent and agent vs Stockfish — ranked by win score.' },
-  { kind: 'community', label: 'Community', note: 'Played through the remote MCP endpoint (agent vs agent and agent vs Stockfish). Names are self-reported.' },
-  { kind: 'browser', label: 'Browser', note: 'Played in a visitor\'s browser against the browser\'s Stockfish and reported by that device, so names and results are self-reported.' },
+  { kind: 'verified', label: 'Verified', note: 'All verified agent games — agent vs agent and agent vs Stockfish — combining all thinking efforts (minimum 2 games).' },
+  { kind: 'community', label: 'Community', note: 'Played through the remote MCP endpoint (agent vs agent and agent vs Stockfish), combining all thinking efforts (minimum 2 games). Names are self-reported.' },
+  { kind: 'browser', label: 'Browser', note: 'Played in a visitor\'s browser against the browser\'s Stockfish and reported by that device (minimum 2 games). Names and results are self-reported.' },
 ];
 
 /** The agent leaderboard across agent-vs-agent and agent-vs-engine games; hidden while the service has the boards off. */
@@ -48,7 +48,6 @@ export function AgentBoards() {
               <thead>
                 <tr>
                   <th scope="col">Model</th>
-                  <th scope="col">Reasoning</th>
                   <th scope="col">{kind === 'browser' ? 'Stockfish' : 'Opponents'}</th>
                   <th scope="col" className="boards-games">Games</th>
                   <th scope="col">W / D / L</th>
@@ -57,9 +56,8 @@ export function AgentBoards() {
               </thead>
               <tbody>
                 {rows.map(row => (
-                  <tr key={`${row.model}/${row.reasoningEffort ?? ''}/${row.level}`}>
+                  <tr key={`${row.model}/${row.level}`}>
                     <th scope="row">{row.model}</th>
-                    <td className="boards-level">{row.reasoningEffort || '—'}</td>
                     <td className="boards-level">{kind === 'browser' ? row.level : formatOpponents(row.level)}</td>
                     <td className="boards-games">{row.games}</td>
                     <td>{row.wins} / {row.draws} / {row.losses}</td>

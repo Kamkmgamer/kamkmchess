@@ -260,28 +260,31 @@ func (s *Store) Read(ctx context.Context, board string) (Board, error) {
 
 // boardQuery picks the aggregation of one board with its arguments: all MCP
 // games (both agent-vs-agent and agent-vs-engine) for the community and
-// verified boards, and browser-reported games for the browser board. Rows rank
-// by score first, then wins, draws, fewer losses, and total games.
+// verified boards, and browser-reported games for the browser board. All
+// reasoning efforts of a model are combined into a single row, models with
+// fewer than two finished games are excluded, and rows rank by score first,
+// then wins, draws, fewer losses, and total games.
 func boardQuery(name string) (query string, args []any) {
 	if name == BoardBrowser {
 		return `SELECT model_name,
-				COALESCE(reasoning_effort, '') AS effort,
+				'' AS effort,
 				CASE WHEN engine_think_ms < 500 THEN 'casual' WHEN engine_think_ms < 3000 THEN 'club' ELSE 'strong' END AS level,
 				count(*),
 				count(*) FILTER (WHERE result = 'win'),
 				count(*) FILTER (WHERE result = 'draw'),
 				count(*) FILTER (WHERE result = 'loss')
 			FROM agent_client_games
-			GROUP BY 1, 2, 3
+			GROUP BY 1, 3
+			HAVING count(*) >= 2
 			ORDER BY (count(*) FILTER (WHERE result = 'win') + 0.5 * count(*) FILTER (WHERE result = 'draw'))::float / count(*) DESC,
 				count(*) FILTER (WHERE result = 'win') DESC,
 				count(*) FILTER (WHERE result = 'draw') DESC,
 				count(*) FILTER (WHERE result = 'loss') ASC,
-				count(*) DESC, 1, 2, 3
+				count(*) DESC, 1, 3
 			LIMIT 200`, nil
 	}
 	return `SELECT g.model_name,
-			COALESCE(g.reasoning_effort, '') AS effort,
+			'' AS effort,
 			CASE
 				WHEN count(*) FILTER (WHERE g.opponent_kind = 'agent') > 0
 				 AND count(*) FILTER (WHERE g.opponent_kind = 'engine') > 0 THEN 'all'
@@ -297,12 +300,13 @@ func boardQuery(name string) (query string, args []any) {
 			count(*) FILTER (WHERE m.result->>'winner' IS NOT NULL AND m.result->>'winner' <> g.agent_seat)
 		FROM online_agent_games g JOIN online_matches m ON m.match_id = g.match_id
 		WHERE g.verified = $1 AND m.status = 'completed' AND m.result->>'kind' <> 'abort'
-		GROUP BY 1, 2
+		GROUP BY 1
+		HAVING count(*) >= 2
 		ORDER BY (count(*) FILTER (WHERE m.result->>'winner' = g.agent_seat) + 0.5 * count(*) FILTER (WHERE m.result->>'kind' = 'draw'))::float / count(*) DESC,
 			count(*) FILTER (WHERE m.result->>'winner' = g.agent_seat) DESC,
 			count(*) FILTER (WHERE m.result->>'kind' = 'draw') DESC,
 			count(*) FILTER (WHERE m.result->>'winner' IS NOT NULL AND m.result->>'winner' <> g.agent_seat) ASC,
-			count(*) DESC, 1, 2
+			count(*) DESC, 1
 		LIMIT 200`, []any{name == BoardVerified}
 }
 
