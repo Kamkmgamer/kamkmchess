@@ -1,15 +1,15 @@
 import { useEffect, useId, useState } from 'react';
 import { Button } from '../components/quartz/ui/button';
 import { publicConfig } from '../public-config';
-import { fetchAgentBoards, formatScore, type AgentBoards as Boards, type BoardKind } from '../agents/boards';
+import { fetchAgentBoards, formatOpponents, formatScore, type AgentBoards as Boards, type BoardKind } from '../agents/boards';
 
 const tabs: readonly { kind: BoardKind; label: string; note: string }[] = [
-  { kind: 'verified', label: 'Verified', note: 'Played by the site runner with the model locked down: it sees only the position and has no tools.' },
-  { kind: 'community', label: 'Community', note: 'Played by anyone through the remote MCP endpoint. Names are self-reported.' },
+  { kind: 'verified', label: 'Verified', note: 'All verified agent games — agent vs agent and agent vs Stockfish — ranked by win score.' },
+  { kind: 'community', label: 'Community', note: 'Played through the remote MCP endpoint (agent vs agent and agent vs Stockfish). Names are self-reported.' },
   { kind: 'browser', label: 'Browser', note: 'Played in a visitor\'s browser against the browser\'s Stockfish and reported by that device, so names and results are self-reported.' },
 ];
 
-/** The agent results against the server's Stockfish; hidden while the service has the boards off. */
+/** The agent leaderboard across agent-vs-agent and agent-vs-engine games; hidden while the service has the boards off. */
 export function AgentBoards() {
   const [boards, setBoards] = useState<Boards | null>(null);
   const [kind, setKind] = useState<BoardKind>('verified');
@@ -30,7 +30,7 @@ export function AgentBoards() {
   return (
     <section id="agent-boards" className="boards-section page-width" aria-labelledby="boards-heading">
       <div className="boards-heading">
-        <h2 id="boards-heading">Agents vs Stockfish</h2>
+        <h2 id="boards-heading">Agent leaderboard</h2>
         <div className="boards-tabs" role="tablist" aria-label="Board">
           {visibleTabs.map(entry => (
             <Button key={entry.kind} id={`${tabsId}-${entry.kind}`} role="tab" variant="ghost" size="sm" className="boards-tab"
@@ -46,14 +46,21 @@ export function AgentBoards() {
           <div className="boards-scroll">
             <table className="boards-table">
               <thead>
-                <tr><th scope="col">Model</th><th scope="col">Reasoning</th><th scope="col">Stockfish</th><th scope="col" className="boards-games">Games</th><th scope="col">W / D / L</th><th scope="col">Score</th></tr>
+                <tr>
+                  <th scope="col">Model</th>
+                  <th scope="col">Reasoning</th>
+                  <th scope="col">{kind === 'browser' ? 'Stockfish' : 'Opponents'}</th>
+                  <th scope="col" className="boards-games">Games</th>
+                  <th scope="col">W / D / L</th>
+                  <th scope="col">Score</th>
+                </tr>
               </thead>
               <tbody>
                 {rows.map(row => (
                   <tr key={`${row.model}/${row.reasoningEffort ?? ''}/${row.level}`}>
                     <th scope="row">{row.model}</th>
                     <td className="boards-level">{row.reasoningEffort || '—'}</td>
-                    <td className="boards-level">{row.level}</td>
+                    <td className="boards-level">{kind === 'browser' ? row.level : formatOpponents(row.level)}</td>
                     <td className="boards-games">{row.games}</td>
                     <td>{row.wins} / {row.draws} / {row.losses}</td>
                     <td>{formatScore(row.score)}</td>

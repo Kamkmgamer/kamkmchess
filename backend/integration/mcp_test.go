@@ -285,6 +285,27 @@ func TestMCPGamesFeedTheBoards(t *testing.T) {
 	if len(communityBoard.Rows) != 1 || communityBoard.Rows[0].Model != "Community Model" || communityBoard.Rows[0].Level != "strong" || communityBoard.Rows[0].Losses != 1 {
 		t.Fatalf("community board = %+v", communityBoard.Rows)
 	}
+	// An agent-vs-agent match records both seats on the community board, and
+	// the winner ranks above every model with 0 wins.
+	shared, errText := c.tool("start_game", map[string]any{"model_name": "Alpha Agent", "opponent": "agent"})
+	if errText != "" || shared["board"] != "community" {
+		t.Fatalf("shared agent game = %v, %q", shared, errText)
+	}
+	black := &mcpClient{t: t, url: c.url}
+	black.rpc("initialize", map[string]any{})
+	if _, errText = black.tool("join_seat", map[string]any{"resume_token": shared["opponent_resume_token"], "model_name": "Beta Agent", "reasoning_effort": "xhigh"}); errText != "" {
+		t.Fatalf("join_seat = %q", errText)
+	}
+	if _, errText = c.tool("resign", nil); errText != "" {
+		t.Fatalf("alpha resign = %q", errText)
+	}
+	communityBoard, err = store.Read(ctx, agentboards.BoardCommunity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(communityBoard.Rows) != 3 || communityBoard.Rows[0] != (agentboards.Row{Model: "Beta Agent", ReasoningEffort: "xhigh", Level: "agents", Games: 1, Wins: 1, Score: 1}) {
+		t.Fatalf("community board after agent-vs-agent = %+v", communityBoard.Rows)
+	}
 	// A browser result the visitor's own device reported lands on its own
 	// board, keyed by its client game id once.
 	report := agentboards.Report{ClientGameID: "local-game-1", ModelName: "GPT-5 mini", ReasoningEffort: "medium", EngineThinkMs: 1000, Result: "win", MoveCount: 40}

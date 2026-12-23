@@ -36,6 +36,21 @@ func TestBoardQueryPlaceholdersMatchItsArguments(t *testing.T) {
 	}
 }
 
+func TestBoardQueryRanksByScoreAndWinsAcrossAllOpponents(t *testing.T) {
+	for _, name := range []string{BoardVerified, BoardCommunity} {
+		query, _ := boardQuery(name)
+		if !strings.Contains(query, "opponent_kind = 'agent'") || !strings.Contains(query, "opponent_kind = 'engine'") {
+			t.Errorf("boardQuery(%q) does not aggregate both agent and engine games", name)
+		}
+		if !strings.Contains(query, "GROUP BY 1, 2") {
+			t.Errorf("boardQuery(%q) should group by model and effort across all opponents", name)
+		}
+		if strings.Contains(query, "ORDER BY 3") {
+			t.Errorf("boardQuery(%q) still sorts by level instead of score/wins", name)
+		}
+	}
+}
+
 func TestReportValidationKeepsTheTableSafe(t *testing.T) {
 	valid := Report{ClientGameID: "game-1", ModelName: "Claude Haiku", ReasoningEffort: "high", EngineThinkMs: 1000, Result: "win", MoveCount: 34}
 	if _, err := valid.validated(); err != nil {
