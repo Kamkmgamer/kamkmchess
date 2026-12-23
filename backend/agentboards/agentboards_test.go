@@ -48,6 +48,9 @@ func TestBoardQueryRanksByScoreAndWinsAcrossAllOpponents(t *testing.T) {
 		if !strings.Contains(query, "HAVING count(*) >= 2") {
 			t.Errorf("boardQuery(%q) should exclude models with only one game", name)
 		}
+		if !strings.Contains(query, "NOT (g.opponent_kind = 'engine'") {
+			t.Errorf("boardQuery(%q) should exclude losses against Stockfish", name)
+		}
 		if strings.Contains(query, "ORDER BY 3") {
 			t.Errorf("boardQuery(%q) still sorts by level instead of score/wins", name)
 		}

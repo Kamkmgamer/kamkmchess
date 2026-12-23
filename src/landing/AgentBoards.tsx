@@ -4,8 +4,8 @@ import { publicConfig } from '../public-config';
 import { fetchAgentBoards, formatOpponents, formatScore, type AgentBoards as Boards, type BoardKind } from '../agents/boards';
 
 const tabs: readonly { kind: BoardKind; label: string; note: string }[] = [
-  { kind: 'verified', label: 'Verified', note: 'All verified agent games — agent vs agent and agent vs Stockfish — combining all thinking efforts (minimum 2 games).' },
-  { kind: 'community', label: 'Community', note: 'Played through the remote MCP endpoint (agent vs agent and agent vs Stockfish), combining all thinking efforts (minimum 2 games). Names are self-reported.' },
+  { kind: 'verified', label: 'Verified', note: 'All verified agent games (agent vs agent and Stockfish wins/draws; Stockfish losses are not counted), combining all thinking efforts (minimum 2 games).' },
+  { kind: 'community', label: 'Community', note: 'Played through the remote MCP endpoint (Stockfish losses are not counted), combining all thinking efforts (minimum 2 games). Names are self-reported.' },
   { kind: 'browser', label: 'Browser', note: 'Played in a visitor\'s browser against the browser\'s Stockfish and reported by that device (minimum 2 games). Names and results are self-reported.' },
 ];
 

@@ -261,9 +261,10 @@ func (s *Store) Read(ctx context.Context, board string) (Board, error) {
 // boardQuery picks the aggregation of one board with its arguments: all MCP
 // games (both agent-vs-agent and agent-vs-engine) for the community and
 // verified boards, and browser-reported games for the browser board. All
-// reasoning efforts of a model are combined into a single row, models with
-// fewer than two finished games are excluded, and rows rank by score first,
-// then wins, draws, fewer losses, and total games.
+// reasoning efforts of a model are combined into a single row, losses against
+// Stockfish are excluded on the MCP boards so engine matches do not penalize
+// win rates, models with fewer than two counted games are excluded, and rows
+// rank by score first, then wins, draws, fewer losses, and total games.
 func boardQuery(name string) (query string, args []any) {
 	if name == BoardBrowser {
 		return `SELECT model_name,
@@ -299,7 +300,10 @@ func boardQuery(name string) (query string, args []any) {
 			count(*) FILTER (WHERE m.result->>'kind' = 'draw'),
 			count(*) FILTER (WHERE m.result->>'winner' IS NOT NULL AND m.result->>'winner' <> g.agent_seat)
 		FROM online_agent_games g JOIN online_matches m ON m.match_id = g.match_id
-		WHERE g.verified = $1 AND m.status = 'completed' AND m.result->>'kind' <> 'abort'
+		WHERE g.verified = $1
+			AND m.status = 'completed'
+			AND m.result->>'kind' <> 'abort'
+			AND NOT (g.opponent_kind = 'engine' AND m.result->>'winner' IS NOT NULL AND m.result->>'winner' <> g.agent_seat)
 		GROUP BY 1
 		HAVING count(*) >= 2
 		ORDER BY (count(*) FILTER (WHERE m.result->>'winner' = g.agent_seat) + 0.5 * count(*) FILTER (WHERE m.result->>'kind' = 'draw'))::float / count(*) DESC,
