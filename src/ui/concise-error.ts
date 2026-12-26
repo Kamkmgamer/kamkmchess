@@ -3,7 +3,7 @@ export function conciseError(error: unknown): string {
   const detail = error instanceof Error ? error.message : String(error);
   if (/401|credential|api key|key again/i.test(detail)) return 'Check API key.';
   if (/403|permission/i.test(detail)) return 'Check access permissions.';
-  if (/429|rate.limit/i.test(detail)) return 'Try again shortly.';
+  if (/429|rate.limit|limit of games|too many games/i.test(detail)) return 'Try again shortly.';
   if (/quota|credit|402/i.test(detail)) return 'Add provider credit.';
   if (/incompatible|contract|fixed coordinate/i.test(detail)) return 'Choose another model.';
   if (/FEN|position|king|pawn/i.test(detail)) return 'Check starting position.';

@@ -1,13 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { fetchAgentBoards, formatScore } from './boards.js';
+import { fetchAgentBoards, fetchAgentBoardsAvailability, formatScore } from './boards.js';
 
 const row = { model: 'Claude Haiku', level: 'casual', games: 2, wins: 1, draws: 1, losses: 0, score: 0.75 };
 
-function answering(byBoard: Record<string, { ok: boolean; body: unknown }>) {
+function answering(
+  byBoard: Record<string, { ok: boolean; body: unknown }>,
+  features: { ok: boolean; body: unknown } = { ok: true, body: { boards: true } },
+) {
   const urls: string[] = [];
   const fetcher = ((url: string) => {
     urls.push(url);
-    const answer = byBoard[new URL(url).searchParams.get('board') ?? ''];
+    const parsed = new URL(url);
+    if (parsed.pathname === '/v1/online/features') {
+      return Promise.resolve({ ok: features.ok, json: () => Promise.resolve(features.body) });
+    }
+    const answer = byBoard[parsed.searchParams.get('board') ?? ''];
     return Promise.resolve({ ok: answer?.ok ?? false, json: () => Promise.resolve(answer?.body) });
   }) as unknown as typeof fetch;
   return { fetcher, urls };
@@ -22,11 +29,36 @@ function allBoards(rows: Partial<Record<string, readonly unknown[]>>): Record<st
 }
 
 describe('agent boards', () => {
+  it('checks the feature flag before requesting any board and skips requests while boards are off', async () => {
+    const disabled = answering(allBoards({ verified: [row] }), { ok: true, body: { friends: true, queue: true, mcp: true, boards: false } });
+    expect(await fetchAgentBoards('https://api.example/', disabled.fetcher)).toBeNull();
+    expect(disabled.urls).toEqual(['https://api.example/v1/online/features']);
+
+    const missing = answering(allBoards({ verified: [row] }), { ok: true, body: { friends: true, queue: true, mcp: true } });
+    expect(await fetchAgentBoards('https://api.example', missing.fetcher)).toBeNull();
+    expect(missing.urls).toEqual(['https://api.example/v1/online/features']);
+
+    const failing = answering(allBoards({ verified: [row] }), { ok: false, body: {} });
+    expect(await fetchAgentBoards('https://api.example', failing.fetcher)).toBeNull();
+    expect(failing.urls).toEqual(['https://api.example/v1/online/features']);
+  });
+
+  it('reads board availability from the feature answer and fails closed', async () => {
+    const answer = (body: unknown, ok = true) => (() => Promise.resolve({ ok, json: () => Promise.resolve(body) })) as unknown as typeof fetch;
+    expect(await fetchAgentBoardsAvailability('https://api.example', answer({ boards: true }))).toBe(true);
+    expect(await fetchAgentBoardsAvailability('https://api.example', answer({ boards: false }))).toBe(false);
+    expect(await fetchAgentBoardsAvailability('https://api.example', answer({ mcp: true }))).toBe(false);
+    expect(await fetchAgentBoardsAvailability('https://api.example', answer({ boards: true }, false))).toBe(false);
+    expect(await fetchAgentBoardsAvailability(null, answer({ boards: true }))).toBe(false);
+    expect(await fetchAgentBoardsAvailability('https://api.example', (() => Promise.reject(new Error('offline'))) as unknown as typeof fetch)).toBe(false);
+  });
+
   it('reads all three boards from the service', async () => {
     const browserRow = { model: 'GPT-5 mini', reasoningEffort: 'medium', level: 'club', games: 1, wins: 1, draws: 0, losses: 0, score: 1 };
     const { fetcher, urls } = answering(allBoards({ verified: [row], browser: [browserRow] }));
     const boards = await fetchAgentBoards('https://api.example/', fetcher);
     expect(boards).toEqual({ verified: [row], community: [], browser: [browserRow] });
+    expect(urls).toContain('https://api.example/v1/online/features');
     expect(urls).toContain('https://api.example/v1/public/agent-boards?board=verified');
     expect(urls).toContain('https://api.example/v1/public/agent-boards?board=browser');
   });

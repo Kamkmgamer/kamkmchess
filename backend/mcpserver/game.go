@@ -61,11 +61,17 @@ type Querier interface {
 }
 
 // PostgresActiveGames counts the active matches with a remote agent seat.
+// Unstarted matches that never received a move and have been idle for over an
+// hour carry no running clock and are excluded so abandoned invitations cannot
+// permanently fill the active-game limit.
 func PostgresActiveGames(db Querier) ActiveGames {
 	return func(ctx context.Context) (int, error) {
 		var count int
-		err := db.QueryRow(ctx, `SELECT count(DISTINCT m.match_id) FROM online_seats s JOIN online_matches m ON m.match_id = s.match_id
-			WHERE m.status = 'active' AND s.owner_kind = 'guest' AND s.owner_id LIKE 'mcp-agent:%'`).Scan(&count)
+		err := db.QueryRow(ctx, `SELECT count(DISTINCT m.match_id) FROM online_seats s
+			JOIN online_matches m ON m.match_id = s.match_id
+			JOIN online_clocks c ON c.match_id = m.match_id
+			WHERE m.status = 'active' AND s.owner_kind = 'guest' AND s.owner_id LIKE 'mcp-agent:%'
+			  AND (c.white_moved OR c.black_moved OR c.active_seat IS NOT NULL OR c.reply_seat IS NOT NULL OR m.updated_at > clock_timestamp() - interval '1 hour')`).Scan(&count)
 		return count, err
 	}
 }
@@ -85,11 +91,11 @@ type Options struct {
 	// TrustProxy reads the client address from the last X-Forwarded-For
 	// entry, the one the hosting proxy appended.
 	TrustProxy bool
-	// MaxSessions bounds the connected agents. Zero means 500.
+	// MaxSessions bounds the connected agents. Zero means 5000.
 	MaxSessions int
-	// MaxActiveGames bounds the unfinished agent games. Zero means 50.
+	// MaxActiveGames bounds the unfinished agent games. Zero means 2000.
 	MaxActiveGames int
-	// StartsPerHour bounds the games one address may start. Zero means 20.
+	// StartsPerHour bounds the games one address may start. Zero means 60.
 	StartsPerHour int
 	// MoveWait bounds how long make_move waits for the reply. Zero means
 	// 25 seconds, which stays under common proxy timeouts.
@@ -113,13 +119,13 @@ func New(options Options) (*Server, error) {
 		return nil, errors.New("mcpserver: incomplete options")
 	}
 	if options.MaxSessions <= 0 {
-		options.MaxSessions = 500
+		options.MaxSessions = 5000
 	}
 	if options.MaxActiveGames <= 0 {
-		options.MaxActiveGames = 50
+		options.MaxActiveGames = 2000
 	}
 	if options.StartsPerHour <= 0 {
-		options.StartsPerHour = 20
+		options.StartsPerHour = 60
 	}
 	if options.MoveWait <= 0 {
 		options.MoveWait = 25 * time.Second

@@ -11,9 +11,8 @@ export type BoardKind = 'verified' | 'community' | 'browser';
 
 export interface BoardRow {
   readonly model: string;
-  /** The reasoning effort the agent reported for itself, if it did. */
-  readonly reasoningEffort?: string;
   readonly level: string;
+  readonly reasoningEffort?: string;
   readonly games: number;
   readonly wins: number;
   readonly draws: number;
@@ -39,6 +38,19 @@ function readRows(body: unknown): BoardRow[] | null {
     && ['games', 'wins', 'draws', 'losses', 'score'].every(key => typeof (row as Record<string, unknown>)[key] === 'number'));
 }
 
+/** True when the service reports the public agent boards are on. */
+export async function fetchAgentBoardsAvailability(apiOrigin: string | null, fetcher: typeof fetch = fetch): Promise<boolean> {
+  if (apiOrigin === null) return false;
+  try {
+    const response = await fetcher(`${apiOrigin.replace(/\/+$/, '')}/v1/online/features`, { credentials: 'omit' });
+    if (!response.ok) return false;
+    const body: unknown = await response.json();
+    return typeof body === 'object' && body !== null && (body as Record<string, unknown>).boards === true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The verified and community boards — plus the browser board when its own
  * endpoint answers — or null while the service has them switched off or the
@@ -46,8 +58,10 @@ function readRows(body: unknown): BoardRow[] | null {
  */
 export async function fetchAgentBoards(apiOrigin: string | null, fetcher: typeof fetch = fetch): Promise<AgentBoards | null> {
   if (apiOrigin === null) return null;
+  if (!(await fetchAgentBoardsAvailability(apiOrigin, fetcher))) return null;
+  const origin = apiOrigin.replace(/\/+$/, '');
   const read = async (board: BoardKind) => {
-    const response = await fetcher(`${apiOrigin.replace(/\/+$/, '')}/v1/public/agent-boards?board=${board}`, { credentials: 'omit' });
+    const response = await fetcher(`${origin}/v1/public/agent-boards?board=${board}`, { credentials: 'omit' });
     return response.ok ? readRows(await response.json()) : null;
   };
   try {

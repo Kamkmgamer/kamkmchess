@@ -15,8 +15,9 @@ const (
 	DefaultServerEngineSlots         = 2
 	DefaultServerEngineSweepInterval = 500 * time.Millisecond
 	serverEngineSweepBatch           = 64
-	DefaultMCPMaxActiveGames         = 50
-	DefaultMCPStartsPerHour          = 20
+	DefaultMCPMaxSessions            = 5000
+	DefaultMCPMaxActiveGames         = 2000
+	DefaultMCPStartsPerHour          = 60
 )
 
 // openServerEngine starts the native engine pool and the loop that plays the
