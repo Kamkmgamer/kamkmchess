@@ -1,0 +1,12 @@
+/* Shared by the landing and the game: rules that keep phones and in-app browsers usable. */
+
+/* iOS enlarges text after a rotation to landscape unless the page opts out. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+/* iOS zooms the page into any focused field set under 16px, and in-app browsers rarely zoom back
+   out, which leaves the board and controls cut off. Touch screens get 16px fields everywhere;
+   the !important outranks the scoped `font` shorthands of individual forms. */
+@media (pointer: coarse) {
+  input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']),
+  select, textarea { font-size: 16px !important; }
+}

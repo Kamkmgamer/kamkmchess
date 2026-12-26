@@ -202,6 +202,9 @@ importers:
       clsx:
         specifier: 2.1.1
         version: 2.1.1
+      fake-indexeddb:
+        specifier: 6.2.5
+        version: 6.2.5
       html-to-image:
         specifier: 1.11.13
         version: 1.11.13
@@ -251,9 +254,6 @@ importers:
       eslint-plugin-react-refresh:
         specifier: 0.5.7
         version: 0.5.7(eslint@10.12.0(jiti@2.7.0))
-      fake-indexeddb:
-        specifier: 6.2.5
-        version: 6.2.5
       globals:
         specifier: 17.13.0
         version: 17.13.0
