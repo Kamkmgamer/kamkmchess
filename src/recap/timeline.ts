@@ -23,7 +23,8 @@ export interface RecapTimeline {
 }
 
 const INTEREST: Record<MoveGrade, number> = {
-  great: 8, best: 1, good: 0, forced: 0, 'slight-inaccuracy': 2, inaccuracy: 3, mistake: 6, blunder: 9, unreviewed: 0,
+  brilliant: 11, great: 8, tricky: 6, best: 1, excellent: 0, good: 0, book: 0, forced: 0,
+  inaccuracy: 3, mistake: 6, miss: 8, blunder: 9, unreviewed: 0,
 };
 
 function selectHighlights(moves: readonly ReviewedMove[]): Set<number> {

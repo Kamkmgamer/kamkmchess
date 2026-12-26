@@ -1,4 +1,7 @@
+import { useState } from 'react';
 import type { ReactNode } from 'react';
+import { AI_PERSONAS, readAiPersona, saveAiPersona } from '../moves/personas.js';
+import type { AiPersonaId } from '../moves/personas.js';
 import { Icon } from './Icon.js';
 import type { IconName } from './Icon.js';
 import { pieceImage } from './piece-image.js';
@@ -70,16 +73,18 @@ function SettingTile({ group, value, checked, onPick, label, children }: {
 export function SettingsPage({ theme, appearance, sound, onTheme, onAppearance, onSound, game }: {
   readonly theme: string; readonly appearance: string; readonly sound: boolean;
   readonly onTheme: (id: string) => void; readonly onAppearance: (value: string) => void; readonly onSound: (enabled: boolean) => void;
-  readonly game?: { readonly onPosition: () => void; readonly onArchive: () => void; readonly onDownload: () => void };
+  readonly game?: { readonly onPosition: () => void; readonly onArchive: () => void; readonly onDownload: () => void; readonly onDownloadPgn?: () => void };
 }) {
   const boardStyle = useBoardStyle();
   const pieceStyle = usePieceStyle();
+  const [persona, setPersona] = useState<AiPersonaId>(readAiPersona);
   const resolved = resolveAppearance(appearance);
   const themePalette = T3_PALETTES.find(palette => palette.id === theme);
   const appearanceLabel = APPEARANCES.find(option => option.value === appearance)?.label ?? appearance;
   const actions: { readonly icon: IconName; readonly label: string; readonly title: string; readonly description: string; readonly onClick: () => void }[] = game ? [
     { icon: 'board', label: 'Position', title: 'Position', description: 'Copy the FEN or start a new game from here', onClick: game.onPosition },
     { icon: 'archive', label: 'Conversation and archive', title: 'Conversation and archive', description: "Read the model's reasoning for this game", onClick: game.onArchive },
+    ...(game.onDownloadPgn ? [{ icon: 'pgn' as const, label: 'Download PGN', title: 'Download PGN', description: 'Export moves, ECO opening, and AI plans as PGN', onClick: game.onDownloadPgn }] : []),
     { icon: 'download', label: 'Download game (JSON)', title: 'Download game', description: 'Save the full game as JSON', onClick: game.onDownload },
   ] : [];
 
@@ -157,6 +162,16 @@ export function SettingsPage({ theme, appearance, sound, onTheme, onAppearance, 
         <div className="settings-sound">
           <div><p className="settings-sound-title">Move sounds</p><p className="settings-card-desc">Play a sound when a move lands.</p></div>
           <button type="button" className="settings-switch" role="switch" aria-checked={sound} aria-label="Sound" onClick={() => onSound(!sound)}><span className="settings-switch-knob" /></button>
+        </div>
+      </section>
+      <section className="settings-card" aria-labelledby="settings-persona-heading">
+        <div className="settings-card-heading"><h3 id="settings-persona-heading">AI playstyle</h3><p className="settings-card-desc">Optional instruction guiding how browser AI models play and explain moves.</p></div>
+        <div className="settings-segments" role="radiogroup" aria-labelledby="settings-persona-heading">
+          {AI_PERSONAS.map(option => <label key={option.id} className="settings-segment">
+            <input className="settings-radio-input" type="radio" name="settings-ai-persona" value={option.id} checked={persona === option.id}
+              onChange={() => { setPersona(option.id); saveAiPersona(option.id); }} />
+            {option.label}
+          </label>)}
         </div>
       </section>
       {game && <section className="settings-card" aria-labelledby="settings-game-heading">

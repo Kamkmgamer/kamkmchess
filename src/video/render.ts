@@ -1,10 +1,13 @@
 import { parsePosition } from '../rules/index.js';
 import type { PieceOnSquare } from '../rules/index.js';
 import type { MoveGrade } from '../review/grades.js';
+import { resolveThemeGradeColors } from '../review/grade-theme.js';
 import type { ReviewedMove } from '../review/review.js';
 import { BROWSER_ENGINES } from '../engines/browser.js';
 import { formatEvaluation, whiteEvaluationPercent } from '../engines/uci-score.js';
 import type { EvaluationScore } from '../engines/uci-score.js';
+import { detectOpening, formatOpening } from '../openings/index.js';
+import { computeReviewMetrics } from '../review/metrics.js';
 import { sceneAt } from '../recap/timeline.js';
 import type { RecapTimeline } from '../recap/timeline.js';
 import { BOARD_STYLES } from '../ui/board-style.js';
@@ -16,11 +19,43 @@ export const VIDEO_WIDTH = 720;
 export const VIDEO_HEIGHT = 1280;
 export const VIDEO_FPS = 30;
 
+export type RecapAspect = 'vertical' | 'square' | 'landscape';
+
+export interface RecapDimensions {
+  readonly width: number;
+  readonly height: number;
+  readonly label: string;
+}
+
+export const RECAP_ASPECTS: Readonly<Record<RecapAspect, RecapDimensions>> = Object.freeze({
+  vertical: { width: VIDEO_WIDTH, height: VIDEO_HEIGHT, label: 'Vertical (9:16)' },
+  square: { width: 1080, height: 1080, label: 'Square (1:1)' },
+  landscape: { width: 1280, height: 720, label: 'Landscape (16:9)' },
+});
+
+export interface RenderFrameOptions {
+  readonly aspect?: RecapAspect;
+  readonly movePlans?: ReadonlyMap<number, string> | null;
+}
+
 const INK = '#252b27';
 const MUTED = '#5e665f';
 const PAPER = '#f7f4ec';
-const GRADE_COLORS: Record<MoveGrade, string> = { great: '#237252', best: '#367847', good: '#536b51',
-  'slight-inaccuracy': '#87641a', inaccuracy: '#87641a', mistake: '#ad512c', blunder: '#af353b', forced: '#626b64', unreviewed: '#626b64' };
+const CANVAS_GRADE_SYMBOLS: Readonly<Record<MoveGrade, string>> = Object.freeze({
+  brilliant: '!!',
+  great: '!',
+  tricky: '!?',
+  best: '★',
+  excellent: '✓',
+  good: '✓',
+  book: 'B',
+  inaccuracy: '?!',
+  mistake: '?',
+  miss: '×',
+  blunder: '??',
+  forced: '→',
+  unreviewed: '·',
+});
 const CREDIT: Record<PieceStyle, readonly string[]> = {
   merida: ['Merida by Armando Hernandez Marroquin', 'github.com/lichess-org/lila · GPL-2.0-or-later'],
   cburnett: ['Cburnett by Colin M. L. Burnett', 'github.com/lichess-org/lila · GPL-2.0-or-later'],
@@ -85,9 +120,11 @@ export function frameEvaluation(move: Pick<ReviewedMove, 'side' | 'playedScore'>
 
 /** Seeking, preview, and export use exactly the same chess frame renderer. */
 export function renderFrame(canvas: HTMLCanvasElement, timeline: RecapTimeline, seconds: number,
-  assets: RenderAssets, orientation: 'white' | 'black'): void {
+  assets: RenderAssets, orientation: 'white' | 'black', options: RenderFrameOptions = {}): void {
   const context = canvas.getContext('2d');
   if (!context) throw new Error('This browser cannot draw the video.');
+  const aspect: RecapAspect = options.aspect ?? 'vertical';
+  const dims = RECAP_ASPECTS[aspect];
   const scene = sceneAt(timeline, seconds);
   const time = Math.max(0, seconds - scene.start);
   const move = scene.move;
@@ -95,39 +132,60 @@ export function renderFrame(canvas: HTMLCanvasElement, timeline: RecapTimeline, 
   const amount = scene.kind === 'move' ? Math.min(1, Math.max(0, (time - (scene.jump ? 0.6 : 0)) / 0.35)) : 1;
   const eased = 1 - (1 - amount) ** 3;
   const palette = BOARD_STYLES[assets.boardStyle];
-  const boardX = 48, boardY = 378, boardSize = 608, square = boardSize / 8;
+  const opening = formatOpening(detectOpening(timeline.review.replay.moves, timeline.review.replay.startingFen));
+  const metrics = scene.kind === 'ending' ? computeReviewMetrics(timeline.review) : null;
+  const planQuote = scene.kind === 'move' && move && options.movePlans ? options.movePlans.get(move.ply) ?? null : null;
+  const gradeColors = resolveThemeGradeColors();
+
+  const isLandscape = aspect === 'landscape';
+  const isSquare = aspect === 'square';
+  const boardSize = isLandscape ? 560 : isSquare ? 640 : 608;
+  const boardX = isLandscape ? 60 : isSquare ? 60 : 48;
+  const boardY = isLandscape ? 80 : isSquare ? 260 : 378;
+  const square = boardSize / 8;
+  const textX = isLandscape ? 660 : 48;
+  const textW = isLandscape ? 560 : dims.width - 96;
+
   const squareXY = (key: string): [number, number] => {
     const file = key.charCodeAt(0) - 97, rank = Number(key[1]) - 1;
     return [boardX + (orientation === 'white' ? file : 7 - file) * square,
       boardY + (orientation === 'white' ? 7 - rank : rank) * square];
   };
   context.save();
-  context.scale(canvas.width / VIDEO_WIDTH, canvas.height / VIDEO_HEIGHT);
-  context.fillStyle = PAPER; context.fillRect(0, 0, VIDEO_WIDTH, VIDEO_HEIGHT);
+  context.scale(canvas.width / dims.width, canvas.height / dims.height);
+  context.fillStyle = PAPER; context.fillRect(0, 0, dims.width, dims.height);
   context.textAlign = 'left'; context.textBaseline = 'alphabetic'; context.fillStyle = INK;
-  fitText(context, 'kamkm chess', 48, 58, 450, 25, 650);
+  fitText(context, 'kamkm chess', textX, isLandscape ? 72 : 58, textW, 25, 650);
   context.fillStyle = MUTED;
-  fitText(context, BROWSER_ENGINES[timeline.review.engineId].name, 48, 91, 610, 18);
+  fitText(context, opening ? `${BROWSER_ENGINES[timeline.review.engineId].name} · ${opening}` : BROWSER_ENGINES[timeline.review.engineId].name, textX, isLandscape ? 104 : 91, textW, 18);
   context.fillStyle = INK;
-  fitText(context, scene.kind === 'move' ? move!.label : scene.caption, 48, 190, 625, scene.kind === 'move' ? 66 : 46, 650);
+  fitText(context, scene.kind === 'move' ? move!.label : scene.caption, textX, isLandscape ? 210 : isSquare ? 156 : 190, textW, scene.kind === 'move' ? (isSquare ? 52 : 64) : 44, 650);
   if (scene.kind === 'move' && move) {
-    context.fillStyle = GRADE_COLORS[move.grade];
-    fitText(context, scene.caption, 48, 237, 610, 29, 650);
+    context.fillStyle = gradeColors.fill[move.grade];
+    fitText(context, scene.caption, textX, isLandscape ? 258 : isSquare ? 196 : 237, textW, 28, 650);
     context.fillStyle = MUTED;
-    fitText(context, move.explanation, 48, 278, 625, 22);
+    fitText(context, move.explanation, textX, isLandscape ? 298 : isSquare ? 228 : 278, textW, 21);
+    if (planQuote) {
+      context.fillStyle = INK;
+      fitText(context, `“${planQuote}”`, textX, isLandscape ? 356 : isSquare ? 968 : 316, textW, 19, 500);
+    }
   } else if (scene.kind === 'intro') {
     context.fillStyle = MUTED;
-    fitText(context, `${timeline.review.replay.players.white} vs ${timeline.review.replay.players.black}`, 48, 243, 625, 26);
+    fitText(context, `${timeline.review.replay.players.white} vs ${timeline.review.replay.players.black}`, textX, isLandscape ? 260 : isSquare ? 198 : 243, textW, 25);
   } else {
     context.fillStyle = MUTED;
     const result = timeline.review.replay.result;
-    fitText(context, result.winner === 'draw' ? '½ – ½' : result.winner === 'white' ? '1 – 0' : '0 – 1', 48, 250, 610, 40, 600);
+    fitText(context, result.winner === 'draw' ? '½ – ½' : result.winner === 'white' ? '1 – 0' : '0 – 1', textX, isLandscape ? 266 : isSquare ? 202 : 250, textW, 38, 600);
+    if (metrics && (metrics.white.accuracy !== null || metrics.black.accuracy !== null)) {
+      const acc = `Accuracy · W ${metrics.white.accuracy?.toFixed(0) ?? '—'}% · B ${metrics.black.accuracy?.toFixed(0) ?? '—'}%`;
+      fitText(context, acc, textX, isLandscape ? 314 : isSquare ? 236 : 292, textW, 20, 500);
+    }
   }
   const upper = orientation === 'white' ? 'black' : 'white';
   const lower = upper === 'black' ? 'white' : 'black';
   context.fillStyle = INK;
-  fitText(context, timeline.review.replay.players[upper], boardX, boardY - 30, boardSize, 25, 600);
-  fitText(context, timeline.review.replay.players[lower], boardX, boardY + boardSize + 46, boardSize, 25, 600);
+  fitText(context, timeline.review.replay.players[upper], boardX, boardY - 24, boardSize, 24, 600);
+  fitText(context, timeline.review.replay.players[lower], boardX, boardY + boardSize + 44, boardSize, 24, 600);
   for (let row = 0; row < 8; row++) for (let file = 0; file < 8; file++) {
     context.fillStyle = (row + file) % 2 ? palette.dark : palette.light;
     context.fillRect(boardX + file * square, boardY + row * square, square, square);
@@ -166,25 +224,30 @@ export function renderFrame(canvas: HTMLCanvasElement, timeline: RecapTimeline, 
       drawPiece(piece, a[0] + (b[0] - a[0]) * eased, a[1] + (b[1] - a[1]) * eased);
     }
   } else for (const piece of after) drawPiece(piece, ...squareXY(piece.square));
-  if (scene.kind === 'move' && move && time > 0.65 && ['great', 'mistake', 'blunder'].includes(move.grade)) {
+  if (scene.kind === 'move' && move && time > 0.65 && ['brilliant', 'great', 'tricky', 'mistake', 'miss', 'blunder'].includes(move.grade)) {
     const a = squareXY(from!), b = squareXY(to!);
     const x1 = a[0] + square / 2, y1 = a[1] + square / 2;
     const x2 = b[0] + square / 2, y2 = b[1] + square / 2;
     const angle = Math.atan2(y2 - y1, x2 - x1);
-    context.save(); context.globalAlpha = 0.7; context.strokeStyle = GRADE_COLORS[move.grade]; context.fillStyle = GRADE_COLORS[move.grade];
+    const arrowColor = gradeColors.fill[move.grade];
+    context.save(); context.globalAlpha = 0.78; context.strokeStyle = arrowColor; context.fillStyle = arrowColor;
     context.lineWidth = 8; context.lineCap = 'round';
     context.beginPath(); context.moveTo(x1, y1); context.lineTo(x2 - Math.cos(angle) * 16, y2 - Math.sin(angle) * 16); context.stroke();
     context.beginPath(); context.moveTo(x2, y2);
     context.lineTo(x2 - 26 * Math.cos(angle - 0.45), y2 - 26 * Math.sin(angle - 0.45));
     context.lineTo(x2 - 26 * Math.cos(angle + 0.45), y2 - 26 * Math.sin(angle + 0.45)); context.closePath(); context.fill(); context.restore();
   }
-  // The badge describes the played move; the preferred SAN stays in the caption.
-  if (scene.kind === 'move' && move && ['inaccuracy', 'mistake', 'blunder'].includes(move.grade) && time > 0.7) {
+  // Theme-adaptive verdict badge on the destination square.
+  if (scene.kind === 'move' && move && ['brilliant', 'great', 'tricky', 'inaccuracy', 'mistake', 'miss', 'blunder'].includes(move.grade) && time > 0.7) {
     const [x, y] = squareXY(to!);
-    context.fillStyle = GRADE_COLORS[move.grade];
-    context.beginPath(); context.arc(x + square - 10, y + 10, 15, 0, Math.PI * 2); context.fill();
-    context.fillStyle = '#fff'; context.font = 'bold 21px "Segoe UI", sans-serif'; context.textAlign = 'center';
-    context.fillText(move.grade === 'blunder' ? '??' : '?', x + square - 10, y + 17); context.textAlign = 'left';
+    context.save();
+    context.fillStyle = gradeColors.fill[move.grade];
+    context.strokeStyle = PAPER;
+    context.lineWidth = 2.5;
+    context.beginPath(); context.arc(x + square - 10, y + 10, 16, 0, Math.PI * 2); context.fill(); context.stroke();
+    context.fillStyle = gradeColors.ink[move.grade]; context.font = 'bold 17px "Segoe UI", system-ui, sans-serif'; context.textAlign = 'center';
+    context.fillText(CANVAS_GRADE_SYMBOLS[move.grade], x + square - 10, y + 16);
+    context.restore();
   }
   context.fillStyle = MUTED; context.font = '16px "Segoe UI", sans-serif';
   for (let i = 0; i < 8; i++) {
@@ -196,18 +259,23 @@ export function renderFrame(canvas: HTMLCanvasElement, timeline: RecapTimeline, 
     const score = frameEvaluation(move);
     fraction = whiteEvaluationPercent(score) / 100; evaluation = formatEvaluation(score);
   }
-  context.fillStyle = INK; context.fillRect(672, boardY, 8, boardSize);
-  context.fillStyle = '#fff'; context.fillRect(672, orientation === 'white' ? boardY + boardSize * (1 - fraction) : boardY, 8, boardSize * fraction);
+  const evalX = boardX + boardSize + 16;
+  context.fillStyle = INK; context.fillRect(evalX, boardY, 8, boardSize);
+  context.fillStyle = '#fff'; context.fillRect(evalX, orientation === 'white' ? boardY + boardSize * (1 - fraction) : boardY, 8, boardSize * fraction);
+  const progressY = isLandscape ? 600 : isSquare ? 1004 : 1135;
+  const metaY = progressY - 29;
+  const barX = isLandscape ? textX : 48;
+  const barW = isLandscape ? textW : dims.width - 96;
   context.fillStyle = MUTED;
-  fitText(context, evaluation, 48, 1106, 300, 22);
-  context.textAlign = 'right'; fitText(context, `${move?.ply ?? 0}/${timeline.review.moves.length}`, 672, 1106, 200, 22); context.textAlign = 'left';
-  context.fillStyle = '#d7d9d0'; context.fillRect(48, 1135, 624, 3);
-  context.fillStyle = '#567753'; context.fillRect(48, 1135, 624 * Math.min(1, Math.max(0, seconds / timeline.duration)), 3);
+  fitText(context, evaluation, barX, metaY, 300, 22);
+  context.textAlign = 'right'; fitText(context, `${move?.ply ?? 0}/${timeline.review.moves.length}`, barX + barW, metaY, 200, 22); context.textAlign = 'left';
+  context.fillStyle = '#d7d9d0'; context.fillRect(barX, progressY, barW, 3);
+  context.fillStyle = '#567753'; context.fillRect(barX, progressY, barW * Math.min(1, Math.max(0, seconds / timeline.duration)), 3);
   context.fillStyle = MUTED;
-  assets.visibleCredits.forEach((credit, index) => fitText(context, credit, 48, 1180 + index * 24, 625, 16));
+  assets.visibleCredits.forEach((credit, index) => fitText(context, credit, barX, progressY + 34 + index * 22, barW, 15));
   if (jumping) {
-    context.fillStyle = PAPER; context.globalAlpha = 1 - Math.min(1, time / 0.6); context.fillRect(0, boardY - 5, 720, boardSize + 10); context.globalAlpha = 1;
-    context.fillStyle = MUTED; fitText(context, 'Later in the game', 48, 312, 625, 20);
+    context.fillStyle = PAPER; context.globalAlpha = 1 - Math.min(1, time / 0.6); context.fillRect(boardX - 10, boardY - 5, boardSize + 40, boardSize + 10); context.globalAlpha = 1;
+    context.fillStyle = MUTED; fitText(context, 'Later in the game', textX, isLandscape ? 410 : isSquare ? 248 : 312, textW, 20);
   }
   context.restore();
 }

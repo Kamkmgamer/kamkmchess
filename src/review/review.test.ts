@@ -35,7 +35,8 @@ describe('game review worker ownership and recovery', () => {
   it('uses only Lite when full is absent, preserves prefixes, and closes its own worker', async () => {
     const game = replay();
     const result = await reviewGame(game, new AbortController().signal, vi.fn());
-    expect(result.moves.map(move => move.grade)).toEqual(['best', 'best']);
+    // 1. e4 e5 are recognized ECO opening theory moves -> Book in Chess.com Classification V2.
+    expect(result.moves.map(move => move.grade)).toEqual(['book', 'book']);
     expect(result.moves.map(move => [move.bestLine, move.playedLine])).toEqual([[['e2e4'], ['e2e4']], [['e7e5'], ['e7e5']]]);
     expect(mock.download.mock.calls.map(call => call[0])).toEqual(['stockfish-lite']);
     expect(mock.search.mock.calls.map(call => call[0].moves)).toEqual([[], ['e2e4']]);

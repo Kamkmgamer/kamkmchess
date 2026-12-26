@@ -3,6 +3,12 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { Chessground } from '@lichess-org/chessground';
 import type { Api } from '@lichess-org/chessground/api';
 import type { Key } from '@lichess-org/chessground/types';
+
+export interface BoardAutoShape {
+  readonly orig: string;
+  readonly dest?: string;
+  readonly brush: 'green' | 'red' | 'blue' | 'yellow';
+}
 import '@lichess-org/chessground/assets/chessground.base.css';
 import { legalMoves } from '../rules/index.js';
 import type { CoordinateMove, Position, Promotion, Square } from '../rules/index.js';
@@ -77,7 +83,7 @@ function syncPremoveDisplay(instance: Api, queue: readonly QueuedPremove[]): voi
   instance.set({ highlight: { custom: premoveTailSquares(queue) } });
 }
 
-export function ChessBoard({ orientation, model, disabled, visible, onMove, view, premoveColor, allowPremove }: {
+export function ChessBoard({ orientation, model, disabled, visible, onMove, view, premoveColor, allowPremove, autoShapes }: {
   readonly orientation: 'white' | 'black';
   readonly model: BoardModel;
   readonly disabled: boolean;
@@ -86,6 +92,7 @@ export function ChessBoard({ orientation, model, disabled, visible, onMove, view
   readonly view: { readonly position: Position; readonly lastMove: { readonly from: string; readonly to: string } | null };
   readonly premoveColor: 'white' | 'black' | null;
   readonly allowPremove: boolean;
+  readonly autoShapes?: readonly BoardAutoShape[];
 }) {
   const pieceStyle = usePieceStyle();
   const [keyboardOrigin, setKeyboardOrigin] = useState<{ square: Square; fen: string } | null>(null);
@@ -263,6 +270,16 @@ export function ChessBoard({ orientation, model, disabled, visible, onMove, view
   useEffect(() => {
     board.current?.set({ fen, lastMove: lastFrom && lastTo ? [lastFrom, lastTo] : [], check: checkedColor(view.position) ?? false });
   }, [fen, lastFrom, lastTo, view.position]);
+
+  useEffect(() => {
+    const instance = board.current;
+    if (!instance) return;
+    instance.setAutoShapes((autoShapes ?? []).map(shape => ({
+      orig: shape.orig as Key,
+      ...(shape.dest ? { dest: shape.dest as Key } : {}),
+      brush: shape.brush,
+    })));
+  }, [autoShapes, fen]);
   useEffect(() => {
     const instance = board.current;
     if (!instance) return;

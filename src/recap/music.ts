@@ -21,7 +21,7 @@ export function musicScore(timeline: RecapTimeline): readonly MusicNote[] {
   }
   for (const scene of timeline.scenes) {
     if (scene.kind !== 'move') continue;
-    const strong = scene.move?.grade === 'great' || scene.move?.grade === 'blunder' || scene.move?.san.endsWith('#');
+    const strong = scene.move?.grade === 'brilliant' || scene.move?.grade === 'great' || scene.move?.grade === 'miss' || scene.move?.grade === 'blunder' || scene.move?.san.endsWith('#');
     add(strong ? 81 : 76, scene.start + (scene.jump ? 0.65 : 0.3), 0.09, strong ? 0.04 : 0.018, 'triangle');
   }
   const end = timeline.scenes.at(-1)!.start;

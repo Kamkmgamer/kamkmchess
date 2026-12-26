@@ -68,8 +68,8 @@
 /* Appearance is a segmented control under the theme swatches. */
 .settings-appearance { display: grid; gap: 8px; }
 .settings-appearance-label { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.4; }
-.settings-segments { display: flex; gap: 2px; width: fit-content; max-width: 100%; padding: 3px; border: 1px solid var(--edge); border-radius: 999px; background: var(--panel-raised); }
-.settings-segment { position: relative; padding: 6px 16px; border-radius: 999px; color: var(--dim); font-size: 13px; font-weight: 600; cursor: pointer; }
+.settings-segments { display: flex; flex-wrap: wrap; gap: 2px; width: fit-content; max-width: 100%; padding: 3px; border: 1px solid var(--edge); border-radius: 16px; background: var(--panel-raised); }
+.settings-segment { position: relative; padding: 6px 14px; border-radius: 999px; color: var(--dim); font-size: 13px; font-weight: 600; cursor: pointer; }
 .settings-segment:hover { color: var(--ink); }
 .settings-segment:has(input:checked) { background: var(--panel); color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / .25); }
 .settings-segment:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
