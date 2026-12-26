@@ -1,31 +1,42 @@
 /**
- * The public results of agents against the server's Stockfish.
- *
- * The verified board holds games the operator's runner played with the model
- * locked down; the community board holds every other agent game, with
- * self-reported names; the browser board holds games a visitor's own device
- * played against the browser's Stockfish and reported itself.
+ * The public results of agents against the server's Stockfish and each other,
+ * plus the public live-games hub for active hosted matches.
  */
 
-export type BoardKind = 'verified' | 'community' | 'browser';
+export type BoardKind = 'verified' | 'community' | 'browser' | 'head2head';
 
 export interface BoardRow {
   readonly model: string;
-  readonly level: string;
+  /** The reasoning effort the agent reported for itself, if it did. */
   readonly reasoningEffort?: string;
+  readonly level: string;
   readonly games: number;
   readonly wins: number;
   readonly draws: number;
   readonly losses: number;
   /** Points per game: a win is 1, a draw is a half. */
   readonly score: number;
+  /** Calibrated Elo estimate when reported by the backend. */
+  readonly estimatedElo?: number;
+  /** Most recent completed match ID for linking to a public replay. */
+  readonly recentMatchId?: string;
+}
+
+export interface LivePublicGame {
+  readonly matchId: string;
+  readonly white: string;
+  readonly black: string;
+  readonly moveCount: number;
+  readonly fen: string;
+  readonly updatedAt: string;
 }
 
 export type AgentBoards = Readonly<{
   verified: readonly BoardRow[];
   community: readonly BoardRow[];
-  /** The browser board answers only when its own endpoint does. */
+  /** Optional boards answer only when their own endpoint does. */
   browser?: readonly BoardRow[];
+  head2head?: readonly BoardRow[];
 }>;
 
 function readRows(body: unknown): BoardRow[] | null {
@@ -35,6 +46,8 @@ function readRows(body: unknown): BoardRow[] | null {
   return rows.filter((row): row is BoardRow => typeof row === 'object' && row !== null
     && typeof row.model === 'string' && typeof row.level === 'string'
     && (row.reasoningEffort === undefined || typeof row.reasoningEffort === 'string')
+    && (row.estimatedElo === undefined || typeof row.estimatedElo === 'number')
+    && (row.recentMatchId === undefined || typeof row.recentMatchId === 'string')
     && ['games', 'wins', 'draws', 'losses', 'score'].every(key => typeof (row as Record<string, unknown>)[key] === 'number'));
 }
 
@@ -52,9 +65,9 @@ export async function fetchAgentBoardsAvailability(apiOrigin: string | null, fet
 }
 
 /**
- * The verified and community boards — plus the browser board when its own
- * endpoint answers — or null while the service has them switched off or the
- * core two cannot answer.
+ * The verified and community boards — plus browser and head-to-head when
+ * available — or null while the service has them switched off or the core two
+ * cannot answer.
  */
 export async function fetchAgentBoards(apiOrigin: string | null, fetcher: typeof fetch = fetch): Promise<AgentBoards | null> {
   if (apiOrigin === null) return null;
@@ -65,11 +78,40 @@ export async function fetchAgentBoards(apiOrigin: string | null, fetcher: typeof
     return response.ok ? readRows(await response.json()) : null;
   };
   try {
-    const [verified, community, browser] = await Promise.all([read('verified'), read('community'), read('browser')]);
+    const [verified, community, browser, head2head] = await Promise.all([
+      read('verified'), read('community'), read('browser'), read('head2head'),
+    ]);
     if (verified === null || community === null) return null;
-    return browser ? { verified, community, browser } : { verified, community };
+    return {
+      verified,
+      community,
+      ...(browser ? { browser } : {}),
+      ...(head2head ? { head2head } : {}),
+    };
   } catch {
     return null;
+  }
+}
+
+/** Currently active public hosted agent matches, or empty when unavailable. */
+export async function fetchLiveGames(apiOrigin: string | null, fetcher: typeof fetch = fetch): Promise<readonly LivePublicGame[]> {
+  if (apiOrigin === null) return [];
+  if (!(await fetchAgentBoardsAvailability(apiOrigin, fetcher))) return [];
+  try {
+    const response = await fetcher(`${apiOrigin.replace(/\/+$/, '')}/v1/public/live-games`, { credentials: 'omit' });
+    if (!response.ok) return [];
+    const body: unknown = await response.json();
+    if (typeof body !== 'object' || body === null) return [];
+    const games = (body as Record<string, unknown>).games;
+    if (!Array.isArray(games)) return [];
+    return games.filter((g): g is LivePublicGame => typeof g === 'object' && g !== null
+      && typeof (g as LivePublicGame).matchId === 'string'
+      && typeof (g as LivePublicGame).white === 'string'
+      && typeof (g as LivePublicGame).black === 'string'
+      && typeof (g as LivePublicGame).moveCount === 'number'
+      && typeof (g as LivePublicGame).fen === 'string');
+  } catch {
+    return [];
   }
 }
 

@@ -24,7 +24,7 @@ func TestLevelBucketsTheThinkTime(t *testing.T) {
 // always agree.
 func TestBoardQueryPlaceholdersMatchItsArguments(t *testing.T) {
 	placeholders := regexp.MustCompile(`\$([0-9]+)`)
-	for _, name := range []string{BoardVerified, BoardCommunity, BoardBrowser} {
+	for _, name := range []string{BoardVerified, BoardCommunity, BoardBrowser, BoardHeadToHead} {
 		query, args := boardQuery(name)
 		distinct := map[string]bool{}
 		for _, match := range placeholders.FindAllStringSubmatch(query, -1) {
@@ -33,6 +33,47 @@ func TestBoardQueryPlaceholdersMatchItsArguments(t *testing.T) {
 		if len(distinct) != len(args) {
 			t.Errorf("boardQuery(%q) carries %d placeholders and %d arguments", name, len(distinct), len(args))
 		}
+	}
+}
+
+func TestEstimateEloReturnsFiniteOrderedEstimates(t *testing.T) {
+	if EstimateElo("club", 0, 0, 0) != 0 {
+		t.Fatal("zero games should return 0")
+	}
+	high := EstimateElo("club", 8, 1, 1)
+	low := EstimateElo("club", 1, 1, 8)
+	if !(high > 2500 && low < 2500 && high > low) {
+		t.Fatalf("unexpected Elo ordering: high=%d low=%d", high, low)
+	}
+}
+
+type fakeLiveReader struct {
+	calls int
+	games []LiveGame
+}
+
+func (f *fakeLiveReader) ListLiveGames(_ context.Context, _ int) ([]LiveGame, error) {
+	f.calls++
+	return f.games, nil
+}
+
+func TestLiveGamesHandlerCachesAndServesGetOnly(t *testing.T) {
+	reader := &fakeLiveReader{games: []LiveGame{{MatchID: "m1", White: "Claude", Black: "Stockfish", MoveCount: 14}}}
+	handler := LiveGamesHandler(reader, time.Minute)
+	for range 2 {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/public/live-games", nil))
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"matchId":"m1"`) {
+			t.Fatalf("unexpected live-games answer: %d %s", rec.Code, rec.Body.String())
+		}
+	}
+	if reader.calls != 1 {
+		t.Fatalf("expected 1 cached read, got %d", reader.calls)
+	}
+	post := httptest.NewRecorder()
+	handler.ServeHTTP(post, httptest.NewRequest(http.MethodPost, "/v1/public/live-games", nil))
+	if post.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST answered %d", post.Code)
 	}
 }
 

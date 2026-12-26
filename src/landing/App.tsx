@@ -6,6 +6,7 @@ import { useQuartzPortal } from '../lib/quartz/portal';
 import { OpeningPreview } from './OpeningPreview';
 import { Questions } from './Questions';
 import { AgentBoards } from './AgentBoards';
+import { LiveGames } from './LiveGames';
 import { AgentConnect } from './AgentConnect';
 import { HeroDither } from './HeroDither';
 import { resolveHeroDitherVariant } from './hero-dither';
@@ -113,7 +114,7 @@ export function App() {
             <h1 id="hero-heading">Chess against a<br />different mind.</h1>
             <p>Play against AI models that choose their own moves.<br className="desktop-break" /> A familiar game, with a new kind of opponent.</p>
             <Button size="lg" onClick={() => openGameOptions('modelId')}>Play against AI</Button>
-            <p>Bringing your own agent? <a href="/agents.md">Use the MCP server</a> and share its live viewing URL. <a href="#agents">Get a prompt</a>.</p>
+            <p>Bringing your own agent? <a href="/agents/rules">Use the MCP server</a> and share its live viewing URL. <a href="#agents">Get a prompt</a>.</p>
           </div>
         </section>
 
@@ -135,6 +136,7 @@ export function App() {
             <OpeningPreview setup={defaultSetup} onOptions={() => openGameOptions('fen')} />
           </div>
 
+          <LiveGames />
           <AgentBoards />
           <AgentConnect />
           <Questions />

@@ -188,6 +188,7 @@ func toolList() []map[string]any {
 				"starting_fen":      map[string]any{"type": "string", "description": "Optional custom starting position."},
 				"defer_join":        map[string]any{"type": "boolean", "description": "Create invitations without marking the creator ready. Used by the human's setup page."},
 				"engine_think_ms":   map[string]any{"type": "integer", "minimum": 100, "maximum": 10000, "default": 1000, "description": "Stockfish thinking time per move. Higher is stronger."},
+				"engine_elo":        map[string]any{"type": "integer", "minimum": 800, "maximum": 3190, "description": "Optional Stockfish strength target (800–3190). Omit for full strength."},
 				"minutes":           map[string]any{"type": "integer", "minimum": 1, "maximum": 180, "default": 180},
 				"increment_seconds": map[string]any{"type": "integer", "minimum": 0, "maximum": 600, "default": 60},
 				"invite_code":       map[string]any{"type": "string", "description": "Only for the official runner: an operator-issued code that puts the game on the verified board."},
@@ -369,12 +370,17 @@ func (s *Server) startGame(ctx context.Context, sess *session, address string, a
 			return nil, err
 		}
 	} else {
+		engineElo := 0
+		if _, hasElo := args["engine_elo"]; hasElo {
+			engineElo = intArg(args, "engine_elo", 0, engine.MinElo, engine.MaxElo)
+		}
 		match, err = s.options.Engine.CreateMatch(ctx, serverengine.MatchRequest{
 			Actor:       agent.Participant,
 			Opponent:    agent,
 			EngineSeat:  engineSeat,
 			TimeControl: timeControl, StartingFEN: fen,
 			Think:       engine.ClampThink(think),
+			Elo:         engineElo,
 			OperationID: operationID,
 		})
 	}

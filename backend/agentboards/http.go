@@ -40,7 +40,7 @@ func Handler(reader Reader, ttl time.Duration) http.Handler {
 		}
 		board := r.URL.Query().Get("board")
 		switch board {
-		case BoardVerified, BoardBrowser:
+		case BoardVerified, BoardBrowser, BoardHeadToHead:
 		default:
 			board = BoardCommunity
 		}

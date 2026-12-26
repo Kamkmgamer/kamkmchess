@@ -27,12 +27,17 @@ export function isEngineSelection(selection: PlayerSelectionV1): selection is Mo
 export function engineSettings(selection: ModelSelection): EngineSettings {
   if (!isEngineSelection(selection) || selection.protocol !== 'custom') throw new Error('This opponent is not a browser chess engine.');
   const value = JSON.parse(selection.connectionId) as Partial<EngineSettings>;
+  const validElo = value.elo === undefined || (Number.isInteger(value.elo) && value.elo >= 800 && value.elo <= 3190);
   if (!['stockfish-lite', 'stockfish-full'].includes(value.engineId ?? '') || value.engineId !== selection.modelRoutingId ||
     !Number.isInteger(value.hashMb) || value.hashMb! < 16 || value.hashMb! > 256 ||
-    !Number.isInteger(value.moveTimeMs) || value.moveTimeMs! < 100 || value.moveTimeMs! > 10_000) {
+    !Number.isInteger(value.moveTimeMs) || value.moveTimeMs! < 100 || value.moveTimeMs! > 10_000 || !validElo) {
     throw new Error('Saved engine settings are invalid. Choose the engine again.');
   }
   return value as EngineSettings;
+}
+
+export function engineStrengthLabel(elo?: number): string {
+  return elo === undefined ? 'Full' : `${elo}`;
 }
 
 export function createEngineSelection(settings: EngineSettings): ModelSelection {

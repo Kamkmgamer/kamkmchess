@@ -4,7 +4,40 @@ import { isUciMove, parseReviewLine, ReviewIterations } from './review-score.js'
 import type { ReviewLine } from './review-score.js';
 
 export type BrowserEngineId = 'stockfish-lite' | 'stockfish-full';
-export interface BrowserEngineSettings { engineId: BrowserEngineId; hashMb: number; moveTimeMs: number }
+export interface BrowserEngineSettings {
+  engineId: BrowserEngineId;
+  hashMb: number;
+  moveTimeMs: number;
+  /** Optional target Elo (800–3190). Omit for full Stockfish strength. */
+  elo?: number;
+}
+export const ENGINE_ELO_PRESETS: readonly { readonly elo?: number; readonly label: string }[] = [
+  { label: 'Full' },
+  { elo: 2600, label: '2600' },
+  { elo: 2200, label: '2200' },
+  { elo: 1800, label: '1800' },
+  { elo: 1500, label: '1500' },
+  { elo: 1350, label: '1350' },
+  { elo: 1000, label: '1000' },
+  { elo: 800, label: '800' },
+];
+
+/** Translate an optional Elo target into Stockfish UCI strength commands. */
+export function strengthUciCommands(elo?: number): readonly string[] {
+  if (elo === undefined) {
+    return ['setoption name UCI_LimitStrength value false', 'setoption name Skill Level value 20'];
+  }
+  const clamped = Math.max(800, Math.min(3190, Math.round(elo)));
+  if (clamped >= 1320) {
+    return [
+      'setoption name Skill Level value 20',
+      'setoption name UCI_LimitStrength value true',
+      `setoption name UCI_Elo value ${clamped}`,
+    ];
+  }
+  const skill = Math.max(0, Math.min(8, Math.round(((clamped - 800) / 520) * 8)));
+  return ['setoption name UCI_LimitStrength value false', `setoption name Skill Level value ${skill}`];
+}
 export interface EngineProgress { loaded: number; total: number; phase: 'downloading' | 'starting' }
 export const ENGINE_VERSION = '19.0.1';
 const CACHE_NAME = `kamkmchess.engines.${ENGINE_VERSION}`;
@@ -153,6 +186,44 @@ export class BrowserUciEngine {
     await this.run(settings, position, signal, onEvaluation);
   }
 
+  async analyzeMultiPv(
+    position: { startingFen: string; moves: readonly string[] },
+    options: { readonly multiPv: number; readonly moveTimeMs: number; readonly hashMb?: number },
+    onLines: (lines: readonly ReviewLine[], engineName: string) => void,
+    signal?: AbortSignal,
+  ): Promise<readonly ReviewLine[]> {
+    if (this.busy) throw new Error('This engine is still finishing another turn. Stop that turn and retry.');
+    const multiPv = Math.max(1, Math.min(3, Math.floor(options.multiPv)));
+    this.busy = true;
+    try {
+      if (!this.initialized) { await this.exchange('uci', line => line === 'uciok', 30_000, signal); this.initialized = true; }
+      for (const command of [
+        `setoption name Hash value ${options.hashMb ?? 16}`,
+        'setoption name Skill Level value 20', 'setoption name UCI_LimitStrength value false',
+        'setoption name UCI_AnalyseMode value true', 'setoption name UCI_ShowWDL value false',
+        `setoption name MultiPV value ${multiPv}`, 'ucinewgame',
+      ]) this.worker.postMessage(command);
+      await this.exchange('isready', line => line === 'readyok', 10_000, signal);
+      this.worker.postMessage(`position fen ${position.startingFen}${position.moves.length ? ` moves ${position.moves.join(' ')}` : ''}`);
+      const iterations = new ReviewIterations(multiPv);
+      let lastDepth = 0;
+      await this.exchange(`go movetime ${Math.max(100, Math.min(15_000, Math.round(options.moveTimeMs)))}`, line => line.startsWith('bestmove '), Math.max(100, options.moveTimeMs) + 10_000, signal, line => {
+        const parsed = parseReviewLine(line);
+        if (!parsed) return;
+        iterations.accept(parsed);
+        const current = iterations.result();
+        const depth = current[0]?.depth ?? 0;
+        if (current.length > 0 && depth > lastDepth) {
+          lastDepth = depth;
+          onLines(current, this.name);
+        }
+      });
+      const finalLines = iterations.result();
+      if (finalLines.length > 0) onLines(finalLines, this.name);
+      return finalLines;
+    } finally { this.busy = false; }
+  }
+
   async review(position: { startingFen: string; moves: readonly string[] }, options: ReviewSearchOptions, signal?: AbortSignal): Promise<ReviewSearchResult> {
     if (this.busy) throw new Error('This engine is still finishing another turn. Stop that turn and retry.');
     if (!Number.isSafeInteger(options.nodes) || options.nodes < 1 || !Number.isInteger(options.multiPv) || options.multiPv < 1 || options.multiPv > 3
@@ -190,6 +261,7 @@ export class BrowserUciEngine {
       this.worker.postMessage(`setoption name Hash value ${settings.hashMb}`);
       this.worker.postMessage('setoption name MultiPV value 1');
       this.worker.postMessage('setoption name UCI_ShowWDL value false');
+      for (const command of strengthUciCommands(onEvaluation ? undefined : settings.elo)) this.worker.postMessage(command);
       this.worker.postMessage('ucinewgame');
       await this.exchange('isready', line => line === 'readyok', 10_000, signal);
       this.worker.postMessage(`position fen ${position.startingFen}${position.moves.length ? ` moves ${position.moves.join(' ')}` : ''}`);
