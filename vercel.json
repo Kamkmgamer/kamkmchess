@@ -7,6 +7,8 @@
     "api/provider-relay.ts": { "maxDuration": 300, "supportsCancellation": true }
   },
   "rewrites": [
+    { "source": "/agents/rules", "destination": "/agents/rules.html" },
+    { "source": "/agents/rules/", "destination": "/agents/rules.html" },
     { "source": "/v1/:path*", "destination": "https://api.chess.khalil.mageed.net/v1/:path*" },
     { "source": "/play", "destination": "/index.html" },
     { "source": "/play/:path*", "destination": "/index.html" },

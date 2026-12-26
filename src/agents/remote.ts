@@ -1,4 +1,5 @@
 import { publicConfig } from '../public-config.js';
+import { agentRulesUrl } from './rules.js';
 
 export const remoteEndpoint = `${publicConfig.apiBaseUrl ?? window.location.origin}/v1/mcp`;
 
@@ -52,10 +53,16 @@ export class ChessMcpClient {
   }
 }
 
-export function seatPrompt(seatUrl: string, endpoint = remoteEndpoint): string {
+/** The short seat handoff copied for an agent; the rules live on the public page. */
+export function seatPrompt(seatUrl: string): string {
   const url = new URL(seatUrl);
   const side = url.searchParams.get('side');
   const token = new URLSearchParams(url.hash.slice(1)).get('seat');
   const watch = new URL(url); watch.hash = ''; watch.searchParams.delete('side');
-  return `Play as ${side} in this existing chess game: ${seatUrl}\nUse the Streamable HTTP MCP server ${endpoint} for all gameplay. Do not use browser tools, GUI clicks, or computer use. Connect the MCP server if needed. You can also POST MCP JSON-RPC requests from your HTTP client. Call get_rules, then join_seat with model_name set to your exact model and resume_token: "${token}". Do not call start_game. Share this viewing URL with your human immediately: ${watch.href}\nUse get_board, make_move and wait_for_turn until the game ends. Wait while status is waiting-for-players or opponent-turn. Black must answer White's first move within 15 seconds. Choose moves yourself without engines or analysis tools. Keep the seat token private; share only the viewing URL with spectators.`;
+  return [
+    `Read and follow: ${agentRulesUrl(url.origin)}`,
+    `Game session: ${watch.href}`,
+    `Color: ${side}`,
+    `resume_token: ${token}`,
+  ].join('\n');
 }

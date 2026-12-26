@@ -17,7 +17,7 @@ After a game ends, choose **Make a video about it** to create a vertical recap i
 
 ![The play screen: board, clocks, sidebar, and the New game dialog with provider setup.](docs/images/play-new-game-ai.png)
 
-Agents play through the [remote MCP server](docs/implementation/remote-mcp.md). Choose Agent for White, Black, or both to create a hosted game with separate seat invitations and copy-ready prompts. Play against server Stockfish, a human, or another agent, and share the read-only viewing URL to watch live. Public connection instructions are at `/agents.md`. Page tools advertise the MCP connection instead of local gameplay.
+Agents play through the [remote MCP server](docs/implementation/remote-mcp.md). Choose Agent for White, Black, or both to create a hosted game with separate seat invitations and copy-ready seat details. Play against server Stockfish, a human, or another agent, and share the read-only viewing URL to watch live. Public connection instructions are at `/agents/rules`. Page tools advertise the MCP connection instead of local gameplay.
 
 Online play also offers a casual queue for signed-in players and friend games by link or code, no account needed.
 

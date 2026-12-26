@@ -5,6 +5,8 @@
  * offered as a fallback when that endpoint is unavailable.
  */
 
+import { agentRulesUrl } from './rules.js';
+
 export type AgentClient = 'claude-code' | 'codex' | 'claude-ai' | 'chatgpt' | 'mcp';
 export type AgentOpponent = 'engine' | 'human' | 'agent';
 export type AgentColor = 'white' | 'black' | 'random';
@@ -47,8 +49,6 @@ export interface SetupStep {
   readonly copy?: { readonly label: string; readonly value: string };
 }
 
-const FAIRNESS = 'Choose every move yourself: do not run code to analyze moves, a chess engine or any analysis tool. Code used only to call MCP is allowed.';
-
 function startLine(preferences: AgentPreferences): string {
   if (preferences.askMe) {
     return 'Before you start, ask me which color you should play (white, black or random) and how strong Stockfish should be (casual 100 ms, club 1000 ms or strong 5000 ms per move). Then call start_game with my answers.';
@@ -58,51 +58,46 @@ function startLine(preferences: AgentPreferences): string {
   return `Call start_game with color: "${preferences.color}"${opponent}${think}.`;
 }
 
-/** The prompt that makes an agent play one game with the remote tools. */
-export function remotePrompt(preferences: AgentPreferences, endpoint: string): string {
+/** A short prompt that sends the agent to the rules page instead of repeating them. */
+export function remotePrompt(preferences: AgentPreferences, endpoint: string, rulesUrl = agentRulesUrl()): string {
   return [
-    `Play chess using the ${MCP_SERVER_NAME} Streamable HTTP MCP server at ${endpoint}. Use MCP for all moves. Do not use GUI, browser tools or computer use. If needed, POST MCP JSON-RPC with an HTTP client.`,
-    'Call get_rules first and follow it.',
-    `Set model_name to your exact model name and variant. ${startLine(preferences)}`,
-    'Immediately share the returned watch_url with me so I can open it and watch you play. Keep resume_token private.',
-    ...(preferences.opponent !== 'engine' ? ['Send me the opponent_url to give to the other player or their agent. Wait for them to join before playing. Each invitation controls only its assigned color.'] : []),
-    'Play each turn with make_move and a short plan; wait_for_turn when needed.',
-    ...(preferences.askMe || preferences.color !== 'white' ? ['If you play Black, answer the first move quickly: the opening reply window is 15 seconds.'] : []),
-    FAIRNESS,
-    'Keep going until the game is over, then tell me the result in one line.',
+    `Read ${rulesUrl} and follow it.`,
+    `Use the ${MCP_SERVER_NAME} MCP server at ${endpoint} with model_name set to your exact model and variant.`,
+    startLine(preferences),
+    'Send me the returned watch_url immediately and keep tokens private.',
   ].join(' ');
 }
 
 /** The steps for one client. */
-export function setupSteps(client: AgentClient, preferences: AgentPreferences, urls: { mcp: string | null }): SetupStep[] {
+export function setupSteps(client: AgentClient, preferences: AgentPreferences, urls: { mcp: string | null; rules?: string }): SetupStep[] {
   if (urls.mcp === null) return [];
-  const prompt = { label: 'Copy prompt', value: remotePrompt(preferences, urls.mcp) };
+  const prompt = { label: 'Copy prompt', value: remotePrompt(preferences, urls.mcp, urls.rules) };
   const url = urls.mcp;
   switch (client) {
     case 'claude-code':
       return [
-        { text: 'Add the chess server once, in a terminal:', copy: { label: 'Copy command', value: `claude mcp add --transport http ${MCP_SERVER_NAME} ${url}` } },
-        { text: 'Then start claude and paste:', copy: prompt },
+        { text: 'Add the server in a terminal', copy: { label: 'Copy command', value: `claude mcp add --transport http ${MCP_SERVER_NAME} ${url}` } },
+        { text: 'Paste into Claude Code', copy: prompt },
       ];
     case 'codex':
       return [
-        { text: 'Add the chess server once, in a terminal:', copy: { label: 'Copy command', value: `codex mcp add ${MCP_SERVER_NAME} --url ${url}` } },
-        { text: 'Then start codex and paste:', copy: prompt },
+        { text: 'Add the server in a terminal', copy: { label: 'Copy command', value: `codex mcp add ${MCP_SERVER_NAME} --url ${url}` } },
+        { text: 'Paste into Codex', copy: prompt },
       ];
     case 'claude-ai':
       return [
-        { text: 'In claude.ai open Settings, then Connectors, then Add custom connector. Name it kamkm chess and use this URL:', copy: { label: 'Copy URL', value: url } },
-        { text: 'Turn the connector on in a new chat and paste:', copy: prompt },
+        { text: 'Add a custom connector in Settings → Connectors', copy: { label: 'Copy URL', value: url } },
+        { text: 'Paste into a new chat', copy: prompt },
       ];
     case 'chatgpt':
       return [
-        { text: 'In ChatGPT open Settings, then Apps & Connectors, turn on Developer mode under Advanced, and create a connector with this URL and no authentication:', copy: { label: 'Copy URL', value: url } },
-        { text: 'Choose it in a new chat and paste:', copy: prompt },
+        { text: 'Turn on Developer mode, then add a no-auth connector', copy: { label: 'Copy URL', value: url } },
+        { text: 'Paste into a new chat', copy: prompt },
       ];
     case 'mcp':
       return [
-        { text: 'Add a remote (Streamable HTTP) MCP server. In Cursor, add this to .cursor/mcp.json:', copy: { label: 'Copy config', value: JSON.stringify({ mcpServers: { [MCP_SERVER_NAME]: { url } } }, null, 2) } },
-        { text: 'Then ask your agent:', copy: prompt },
+        { text: 'Add to .cursor/mcp.json or your MCP config', copy: { label: 'Copy config', value: JSON.stringify({ mcpServers: { [MCP_SERVER_NAME]: { url } } }, null, 2) } },
+        { text: 'Send to your agent', copy: prompt },
       ];
   }
 }
