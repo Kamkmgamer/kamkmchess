@@ -44,12 +44,20 @@ import { captureOnlineReplay } from '../review/online-replay.js';
 import type { RecapInput } from './RecapPage.js';
 import { getBoardStyle } from './board-style.js';
 import { getPieceStyle } from './piece-style.js';
+import { pieceImage } from './piece-image.js';
 import { createRequestOwner } from './request-owner.js';
 import { createGuestCredential } from '../online/auth.js';
 import { Icon, IconButton } from './Icon.js';
 import { ChessBoard } from './ChessBoard.js';
 import { ScreenshotButton } from './ScreenshotButton.js';
 import { MoveList } from './MoveList.js';
+import { CopyButton } from './copy-button.js';
+import { CapturedPieces } from './CapturedPieces.js';
+import { GameResultCard } from './GameResultCard.js';
+import { capturedSummary } from './captured-material.js';
+import { checkedColor } from './board-input.js';
+import { onlineResultAnnouncement } from './online-result.js';
+import { playResultSound } from './sounds.js';
 import { OpponentPanel } from './OpponentPanel.js';
 import { OpponentLogo } from './OpponentBadge.js';
 import { ProfileAvatarView } from './profile-avatar.js';
@@ -104,8 +112,8 @@ import {
   onlineConnectionText,
   onlineGameTitle,
   onlinePositionFen,
-  onlineResultText,
   onlineSeatRows,
+  type OnlineSeatRow,
   onlineStatusText,
 } from './online-view.js';
 import { onlineSeatRunsAgent, onlineTakeoverPort, takeOverOnlineSeat } from './online-takeover.js';
@@ -189,6 +197,11 @@ const CLOCK_CHOICES: readonly { readonly minutes: number; readonly increment: nu
  */
 const PRESENCE_REFRESH_MS = 10_000;
 
+/** How often a finished game looks for the opponent's rematch offer. */
+const REMATCH_REFRESH_MS = 4_000;
+/** How long a sent move waits for its update before the stream reconnects. */
+const MOVE_ECHO_WAKE_MS = 1_500;
+
 function timeControl(minutes: number, increment: number): TimeControl {
   return { startingTimeMs: minutes * 60_000, incrementMs: increment * 1_000 };
 }
@@ -251,7 +264,7 @@ export function OnlineConfirmPanel({
   return <div className="online-confirm" role="group" aria-label={onlineConfirmLabel(action)}>
     <p>{onlineConfirmCopy(action, moveNumber)}</p>
     <div className="button-row">
-      <button className="button primary" type="button" disabled={busy} onClick={onConfirm}>Confirm</button>
+      <button className="button primary" type="button" disabled={busy} onClick={onConfirm}>{action === 'draw' ? 'Offer draw' : action === 'takeback' ? 'Offer takeback' : 'Resign'}</button>
       <button className="button quiet" type="button" onClick={onCancel}>Keep playing</button>
     </div>
   </div>;
@@ -600,6 +613,15 @@ export function OnlinePublicHistory({ history }: { readonly history: OnlineProfi
   </>;
 }
 
+/** The second line of a game in the list: the seat, the clock and its state. */
+function onlineGameMeta(view: OnlineMatchView): string {
+  const clock = `${Math.round(view.timeControl.startingTimeMs / 60_000)}+${Math.round(view.timeControl.incrementMs / 1000)}`;
+  const seat = view.yourSeat === 'white' ? 'You play White' : view.yourSeat === 'black' ? 'You play Black' : 'Watching';
+  const state = view.result !== null ? onlineResultAnnouncement(view.result, view.yourSeat).headline
+    : onlineSideToMove(view) === view.yourSeat ? 'Your move' : 'Live';
+  return `${seat} · ${clock} · ${state}`;
+}
+
 /**
  * The online workspace screen.
  *
@@ -609,6 +631,7 @@ export function OnlinePublicHistory({ history }: { readonly history: OnlineProfi
 export function OnlineWorkspace({ composition, onClose, onOpenProfile, accountUser, onConfigureAgent, agentLabel, initialTab, checkAgent,
   agentService, agentConnectionStore, agentNamespace, onAgentConnected }: OnlineWorkspaceProps) {
   const boardPanel = useRef<HTMLDivElement>(null);
+  const matchPanel = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<OnlineTab>(initialTab ?? 'games');
   const [recap, setRecap] = useState<{ readonly input: RecapInput; readonly owner: string | null; readonly generation: number } | null>(null);
   const [clockIndex, setClockIndex] = useState(1);
@@ -618,6 +641,9 @@ export function OnlineWorkspace({ composition, onClose, onOpenProfile, accountUs
   // the owner back to the live end.
   const [review, setReview] = useState<{ count: number; ply: number } | null>(null);
   const [promotion, setPromotion] = useState<{ from: string; to: string } | null>(null);
+  // The version a sent move was played on. The board waits for the update of
+  // that move, so a second move is never sent against the old position.
+  const [moveSentOn, setMoveSentOn] = useState<{ readonly matchId: string; readonly version: number } | null>(null);
   const [confirm, setConfirm] = useState<OnlineConfirmAction | null>(null);
   const [message, setMessageText] = useState('');
   /**
@@ -715,6 +741,12 @@ export function OnlineWorkspace({ composition, onClose, onOpenProfile, accountUs
   });
   const linkedInvitation = composition.pendingInvitation ?? addressInvitation;
   const [invitationPreviewed, setInvitationPreviewed] = useState(false);
+  // The linked invitation opens once per identity. A new request context
+  // (accepting the invitation focuses its match) resets the screen state, but
+  // it must not preview the link again and pull the owner off the new game.
+  const linkPreviewKey = linkedInvitation === null ? null
+    : JSON.stringify([composition.identityKey, composition.identityGeneration, linkedInvitation]);
+  const linkPreviewedFor = useRef<string | null>(null);
   const [rematchOffer, setRematchOffer] = useState<{ matchId: string; offer: FriendRematch } | null>(null);
 
   /**
@@ -790,19 +822,21 @@ export function OnlineWorkspace({ composition, onClose, onOpenProfile, accountUs
     return () => { requestOwner.invalidate(); };
   }, [requestOwner]);
   useEffect(() => {
-    if (!linkedInvitation || invitationPreviewed) return;
+    if (!linkedInvitation || invitationPreviewed || linkPreviewedFor.current === linkPreviewKey) return;
     const key = requestOwner.begin();
     if (!key) return;
     void (async () => {
       try {
         const preview = await composition.friends.preview(linkedInvitation);
         if (!requestOwner.isCurrent(key)) return;
+        linkPreviewedFor.current = linkPreviewKey;
         setInvitationCode(linkedInvitation);
         setInvitationPreviewed(true);
         setInvitation(preview);
         setTab('new');
       } catch (error) {
         if (!requestOwner.isCurrent(key)) return;
+        linkPreviewedFor.current = linkPreviewKey;
         setInvitationCode(linkedInvitation);
         setInvitationPreviewed(true);
         reportFailure(error instanceof Error ? error.message : 'The invitation could not be read.');
@@ -810,7 +844,7 @@ export function OnlineWorkspace({ composition, onClose, onOpenProfile, accountUs
         requestOwner.finish(key);
       }
     })();
-  }, [composition, invitationPreviewed, linkedInvitation, requestOwner, busy]);
+  }, [composition, invitationPreviewed, linkedInvitation, linkPreviewKey, requestOwner, busy]);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 500);
     return () => window.clearInterval(timer);
@@ -898,7 +932,20 @@ export function OnlineWorkspace({ composition, onClose, onOpenProfile, accountUs
   // A reviewed position is not the live game. The board refuses a move while
   // the owner looks at an earlier position.
   const reviewing = view !== null && ply !== moveCount;
+  // A sent move holds the board until the update of that move arrives.
+  const awaitingEcho = view !== null && moveSentOn !== null
+    && moveSentOn.matchId === view.matchId && view.version <= moveSentOn.version;
   const rows = view ? onlineSeatRows(view, seat) : [];
+  // The board faces the owner's seat; a spectator looks from White.
+  const orientation: Seat = seat === 'black' ? 'black' : 'white';
+  const nearRow = rows.find(row => row.seat === orientation) ?? null;
+  const farRow = rows.find(row => row.seat !== orientation) ?? null;
+  // The move that led to the shown position, so the board marks it.
+  const shownMove = ply > 0 ? appliedMoves[ply - 1] ?? null : null;
+  const captures = view && position
+    ? capturedSummary(view.startingFen, position, appliedMoves.slice(0, ply))
+    : { capturedByWhite: [], capturedByBlack: [], advantage: 0 };
+  const finalResult = view && view.result !== null ? onlineResultAnnouncement(view.result, seat) : null;
   // A signed-in seat's public label is the username its owner chose, so the
   // public profile — name and avatar — is one unauthenticated lookup away.
   const seatProfiles = useSeatProfiles(rows.map(row => row.label), createProfileClient({ baseUrl: composition.baseUrl }));
@@ -931,7 +978,8 @@ export function OnlineWorkspace({ composition, onClose, onOpenProfile, accountUs
   const ownAgent = composition.agent;
   const ownAgentLabel = ownAgent?.label ?? agentLabel ?? null;
   const status = view
-    ? (focused && focused.status !== 'live' ? onlineConnectionText(focused.status) : onlineStatusText(view, reading))
+    ? (focused && focused.status !== 'live' ? onlineConnectionText(focused.status)
+      : view.result === null && seat !== null && (reading.replySeat ?? sideToMove) === seat ? 'Your move.' : onlineStatusText(view, reading))
     : '';
   // The offers of the focused match, as the canonical view publishes them.
   const incomingOffers = view ? onlineIncomingOffers(view, seat, ignoredOffers) : [];
@@ -996,6 +1044,88 @@ export function OnlineWorkspace({ composition, onClose, onOpenProfile, accountUs
     };
   }, [composition, focusedId, seat, view?.version]);
 
+  /**
+   * Looks for a rematch offer of a finished game while the owner looks at it.
+   *
+   * The opponent's offer appears by itself, so the owner never has to ask for
+   * it. The read is quiet: it holds no request of the screen and a failed read
+   * keeps the offer that is shown.
+   */
+  const finishedMatchId = view && view.result !== null && view.result.kind !== 'abort' ? view.matchId : null;
+  const rematchSettled = rematch !== null && rematch.status === 'accepted';
+  useEffect(() => {
+    if (!finishedMatchId || rematchSettled) return;
+    let cancelled = false;
+    const read = async (): Promise<void> => {
+      try {
+        const offer = await composition.friends.pendingRematch(finishedMatchId);
+        if (cancelled) return;
+        if (offer) setRematchOffer({ matchId: finishedMatchId, offer });
+      } catch {
+        // A queue game has no rematch, and a failed read changes nothing.
+      }
+    };
+    void read();
+    const timer = window.setInterval(() => { void read(); }, REMATCH_REFRESH_MS);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [composition, finishedMatchId, rematchSettled]);
+
+  // The end of a game the owner watched live is heard as well as seen. A game
+  // that was already over when it opened stays quiet.
+  const liveMatch = useRef<string | null>(null);
+  useEffect(() => {
+    if (!view) return;
+    if (view.result === null) { liveMatch.current = view.matchId; return; }
+    if (liveMatch.current !== view.matchId) return;
+    liveMatch.current = null;
+    if (finalResult && seat) playResultSound(finalResult.tone === 'win' ? 'win' : finalResult.tone === 'loss' ? 'loss' : 'draw');
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the match and its result decide the cue
+  }, [view?.matchId, view?.result]);
+
+  // The opened game comes into view, so the board is never below the fold.
+  const matchShown = view !== null;
+  useEffect(() => {
+    if (tab !== 'games' || !focusedId || !matchShown) return;
+    // The jump is instant and only when the panel starts out of view: a
+    // smooth scroll would move the board under a pointer about to play.
+    const frame = requestAnimationFrame(() => {
+      const panel = matchPanel.current;
+      if (!panel) return;
+      const top = panel.getBoundingClientRect().top;
+      if (top < 0 || top > window.innerHeight / 3) panel.scrollIntoView({ block: 'start' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [tab, focusedId, matchShown]);
+
+  // A sent move waits for its update. The service accepted it, so an update
+  // that is late means a quiet stream: reconnecting reads the new position.
+  const echoMatch = awaitingEcho && view ? view.matchId : null;
+  useEffect(() => {
+    if (echoMatch === null) return;
+    const timer = window.setTimeout(() => composition.workspace.wake(echoMatch), MOVE_ECHO_WAKE_MS);
+    return () => window.clearTimeout(timer);
+  }, [composition, echoMatch]);
+
+  // The history keys the move list advertises work on the online board too.
+  useEffect(() => {
+    if (tab !== 'games' || !view) return;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.closest('input, textarea, select, [contenteditable="true"]') || target.closest('.board-host'))) return;
+      const next = event.key === 'ArrowLeft' ? Math.max(0, ply - 1)
+        : event.key === 'ArrowRight' ? Math.min(moveCount, ply + 1)
+          : event.key === 'Home' ? 0
+            : event.key === 'End' ? moveCount
+              : null;
+      if (next === null) return;
+      event.preventDefault();
+      setReview({ count: moveCount, ply: next });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [tab, view, ply, moveCount]);
+
   function openGame(matchId: string): void {
     composition.workspace.focus(matchId);
     setTab('games');
@@ -1024,6 +1154,7 @@ export function OnlineWorkspace({ composition, onClose, onOpenProfile, accountUs
       client.setControlEpoch(view.controlEpoch);
       await client.move(`${move.from}${move.to}`);
       if (!requestOwner.isCurrent(key)) return false;
+      setMoveSentOn({ matchId: view.matchId, version: view.version });
       setMessage('Move sent.');
       return true;
     } catch (error) {
@@ -1046,6 +1177,7 @@ export function OnlineWorkspace({ composition, onClose, onOpenProfile, accountUs
       client.setVersion(view.version);
       client.setControlEpoch(view.controlEpoch);
       await client.move(`${promotion.from}${promotion.to}${piece}`);
+      setMoveSentOn({ matchId: view.matchId, version: view.version });
       if (!requestOwner.isCurrent(key)) return;
       setMessage('Move sent.');
     } catch (error) {
@@ -1640,24 +1772,6 @@ export function OnlineWorkspace({ composition, onClose, onOpenProfile, accountUs
     }
   }
 
-  /** Reads the pending rematch offer of the focused match. */
-  async function readRematchOffer(): Promise<void> {
-    if (!focusedId) return;
-    const matchId = focusedId;
-    const key = requestOwner.begin();
-    if (!key) return;
-    try {
-      const offer = await composition.friends.pendingRematch(matchId);
-      if (!requestOwner.isCurrent(key)) return;
-      setRematchOffer(offer ? { matchId, offer } : null);
-    } catch (error) {
-      if (!requestOwner.isCurrent(key)) return;
-      reportFailure(error instanceof Error ? error.message : 'The rematch could not be read.');
-    } finally {
-      requestOwner.finish(key);
-    }
-  }
-
   /**
    * Deletes the online account of the owner.
    *
@@ -1779,8 +1893,64 @@ export function OnlineWorkspace({ composition, onClose, onOpenProfile, accountUs
     } catch (error) { reportFailure(error instanceof Error ? error.message : 'This game could not be replayed.'); }
   }
   if (recap && recap.owner === composition.identityKey && recap.generation === composition.identityGeneration) {
-    return <Suspense fallback={<p role="status">Loading game?</p>}>{recap.input.initialView === 'review' ? <GameReviewPage input={recap.input} onClose={() => setRecap(null)} /> : <RecapPage input={recap.input} onClose={() => setRecap(null)} />}</Suspense>;
+    return <Suspense fallback={<p role="status">Loading game…</p>}>{recap.input.initialView === 'review' ? <GameReviewPage input={recap.input} onClose={() => setRecap(null)} /> : <RecapPage input={recap.input} onClose={() => setRecap(null)} />}</Suspense>;
   }
+  /** One seat of the board: badge, name, captured pieces and clock. */
+  function renderSeatRow(row: OnlineSeatRow) {
+    if (!view) return null;
+    // The owner's own seat reads as the account they signed in with.
+    // A signed-in opponent shows the avatar their public profile chose;
+    // a guest or an unnamed account keeps the neutral player badge.
+    // Engine and agent seats read like they do on the offline screen.
+    const mine = row.yours && accountUser ? accountUser : null;
+    const profile = mine ? null : seatProfiles.get(row.label) ?? null;
+    const badge = mine?.imageUrl
+      ? <span className="opponent-logo" title={mine.name}><img src={mine.imageUrl} alt="" width={22} height={22} referrerPolicy="no-referrer" /></span>
+      : row.control && row.control.kind !== 'human'
+        ? <OpponentLogo modelId={row.control.modelLabel ?? ''} />
+        : profile
+          ? <ProfileAvatarView avatar={profile.avatar} profileId={profile.profileId} />
+          : <span className={`player-badge ${row.seat === 'white' ? 'light' : 'dark'}-piece`} aria-hidden="true"><Icon name="user" /></span>;
+    const label = mine ? mine.name : row.label;
+    const ms = row.seat === 'white' ? reading.whiteMs : reading.blackMs;
+    const running = view.result === null && reading.activeSeat === row.seat;
+    return <div key={row.seat} className={`player-row ${row.seat} ${row === nearRow ? 'near-player' : 'far-player'}${running ? ' active' : ''}`}>
+      {badge}
+      <div className="player-meta">
+        <div className="player-name"><strong title={label}>{label}</strong>
+          <span className="player-control">{row.yours ? 'You' : row.controlLabel}</span></div>
+        <CapturedPieces pieces={row.seat === 'white' ? captures.capturedByWhite : captures.capturedByBlack} capturedColor={row.seat === 'white' ? 'b' : 'w'}
+          advantage={row.seat === 'white' ? (captures.advantage > 0 ? captures.advantage : null) : captures.advantage < 0 ? -captures.advantage : null} />
+      </div>
+      <time className={`clock ${running ? 'running' : ''}`} data-low={ms < 20_000 || undefined} aria-label={`${row.seat} clock ${formatOnlineClock(ms)}`}>
+        {formatOnlineClock(ms)}
+      </time>
+    </div>;
+  }
+
+  // A published invitation link opens on its invitation: the invitee reads
+  // who invited them and accepts at the top of the screen.
+  const linkInvite = invitation !== null && linkedInvitation === invitation.invitationId
+    && invitation.status === 'open' && !composition.ownsInvitation(invitation.invitationId);
+  const joinPanel = <section className={`online-panel online-friend-panel${linkInvite ? ' online-invite-hero' : ''}`} aria-label="Join a friend">
+    {linkInvite && invitation && <div className="online-invite-hero-heading">
+      <h3>You are invited</h3>
+      <FriendInvitationPreview invitation={invitation} />
+    </div>}
+    <label className="online-field">Code
+      <input value={invitationCode} aria-label="Invitation code" onChange={event => setInvitationCode(event.target.value)} />
+    </label>
+    <div className="button-row" role="group" aria-label="Your seat">
+      <button className={`button ${joinControl === 'human' ? 'primary' : 'quiet'}`} type="button" aria-pressed={joinControl === 'human'} onClick={() => setJoinControl('human')}>Human</button>
+      <button className={`button ${joinControl === 'agent' ? 'primary' : 'quiet'}`} type="button" aria-pressed={joinControl === 'agent'} disabled={!ownAgent} onClick={() => setJoinControl('agent')}>Agent</button>
+    </div>
+    <div className="button-row online-friend-actions">
+      {!linkInvite && <button className="button quiet" type="button" disabled={busy || !composition.features.friends} onClick={() => void previewInvitation()}>Preview</button>}
+      <IconButton icon="check" label="Accept" variant={linkInvite ? 'primary' : 'default'} disabled={busy || !ownedInvitationAcceptable(invitation, id => composition.ownsInvitation(id))} onClick={() => void acceptInvitation()} />
+    </div>
+    {!linkInvite && invitation && !composition.ownsInvitation(invitation.invitationId) && <FriendInvitationPreview invitation={invitation} />}
+  </section>;
+
   return <section className="focus-page online-workspace" aria-label="Online play">
     <div className="panel-heading">
       <h2>Online</h2>
@@ -1799,7 +1969,7 @@ export function OnlineWorkspace({ composition, onClose, onOpenProfile, accountUs
     </nav>
     <OnlineFailureNotice failure={failure || queueFailure} />
 
-    {agentService && agentConnectionStore && <section className="online-agent-panel" aria-label="Your online agent">
+    {agentService && agentConnectionStore && tab === 'new' && <section className="online-agent-panel" aria-label="Your online agent">
       <div className="online-agent-heading">
         <div>
           <h3>Your agent</h3>
@@ -1829,6 +1999,7 @@ export function OnlineWorkspace({ composition, onClose, onOpenProfile, accountUs
     </section>}
 
     {tab === 'new' && <section className="online-panel online-new-panel" aria-label="New play">
+      {linkInvite && joinPanel}
       <div className="online-new-heading">
         <div>
           <h3 className="online-route-heading" aria-label="Choose a route" />
@@ -1850,7 +2021,6 @@ export function OnlineWorkspace({ composition, onClose, onOpenProfile, accountUs
             <h3 className="online-path-title" aria-label="Queue" />
             <p className="online-path-note" aria-label="Find a casual opponent." />
           </div>
-          <span className={`online-path-badge${composition.accountSignedIn ? ' is-ready' : ''}`} data-label={composition.accountSignedIn ? 'Account' : 'Sign in required'} aria-label={composition.accountSignedIn ? 'Account' : 'Sign in required'} />
         </div>
         <div className="button-row">
           <IconButton icon="play" label="Play yourself" variant="primary" disabled={busy || !composition.features.queue || !composition.accountSignedIn} onClick={() => void enterQueue({ kind: 'human' })} />
@@ -1890,7 +2060,7 @@ export function OnlineWorkspace({ composition, onClose, onOpenProfile, accountUs
             <p className="online-path-note" aria-label="Use a link or a code." />
           </div>
         </div>
-        <div className="online-friend-grid">
+        <div className={`online-friend-grid${linkInvite ? ' is-single' : ''}`}>
         <section className="online-panel online-friend-panel" aria-label="Invite a friend">
         <div className="button-row" role="group" aria-label="Invitation kind">
           <button className={`button ${friendKind === 'link' ? 'primary' : 'quiet'}`} type="button" aria-pressed={friendKind === 'link'} onClick={() => setFriendKind('link')}>Link</button>
@@ -1915,32 +2085,23 @@ export function OnlineWorkspace({ composition, onClose, onOpenProfile, accountUs
           <IconButton icon="link" label="Invite a friend" variant="default" disabled={busy || !composition.features.friends} onClick={() => void createInvitation()} />
           <IconButton icon="close" label="Cancel invitation" disabled={busy || !cancelTargetId} onClick={() => void cancelInvitation()} />
         </div>
-        {invitationLink && <label className="online-field">Invitation link
-          <input readOnly value={invitationLink} aria-label="Invitation link" />
-        </label>}
+        {invitationLink && <div className="online-invite-link">
+          <label className="online-field">Invitation link
+            <input readOnly value={invitationLink} aria-label="Invitation link" onFocus={event => event.currentTarget.select()} />
+          </label>
+          <CopyButton label="Copy link" value={invitationLink} />
+          <p className="online-invite-next">Send the link. The game opens in Games when your friend accepts.</p>
+        </div>}
         {ownedInvitations.length > 0 && <ul className="online-entries" aria-label="Your invitations">
           {ownedInvitations.map(view => <li key={view.invitationId}>
             <span className="online-entry-state">{ownedInvitationStateLabel(view)}</span>
-            <span className="online-entry-name">{view.invitationId}</span>
+            <span className="online-entry-name" title={view.invitationId}>{view.invitationId}</span>
             <IconButton icon="moves" label={`Show invitation ${view.invitationId}`} onClick={() => showOwnedInvitation(view)} />
             <IconButton icon="close" label={`Cancel invitation ${view.invitationId}`} disabled={busy || !ownedInvitationCancelable(view)} onClick={() => void cancelOwnedInvitation(view.invitationId)} />
           </li>)}
         </ul>}
       </section>
-        <section className="online-panel online-friend-panel" aria-label="Join a friend">
-        <label className="online-field">Code
-          <input value={invitationCode} aria-label="Invitation code" onChange={event => setInvitationCode(event.target.value)} />
-        </label>
-        <div className="button-row" role="group" aria-label="Your seat">
-          <button className={`button ${joinControl === 'human' ? 'primary' : 'quiet'}`} type="button" aria-pressed={joinControl === 'human'} onClick={() => setJoinControl('human')}>Human</button>
-          <button className={`button ${joinControl === 'agent' ? 'primary' : 'quiet'}`} type="button" aria-pressed={joinControl === 'agent'} disabled={!ownAgent} onClick={() => setJoinControl('agent')}>Agent</button>
-        </div>
-        <div className="button-row online-friend-actions">
-          <button className="button quiet" type="button" disabled={busy || !composition.features.friends} onClick={() => void previewInvitation()}>Preview</button>
-          <IconButton icon="check" label="Accept" variant="default" disabled={busy || !ownedInvitationAcceptable(invitation, id => composition.ownsInvitation(id))} onClick={() => void acceptInvitation()} />
-        </div>
-        {invitation && <FriendInvitationPreview invitation={invitation} />}
-      </section>
+        {!linkInvite && joinPanel}
         </div>
       </section>
     </section>}
@@ -1955,7 +2116,6 @@ export function OnlineWorkspace({ composition, onClose, onOpenProfile, accountUs
       </div>
       {queue.phase !== 'idle' && queue.phase !== 'cancelled' && <section className={`online-queue-status online-queue-status-${queue.phase}`} aria-label="Queue status">
         <div className="online-queue-status-copy">
-          <span className="online-queue-live-dot" aria-hidden="true" />
           <div>
             <h3>{queue.phase === 'matched' || queue.phase === 'assigned' ? 'Match found' : queue.phase === 'expired' ? 'Queue paused' : queue.phase === 'checking-agent' ? 'Checking your setup' : 'Searching for an opponent'}</h3>
             <p>{queue.detail || 'Your game will appear here when the queue finds a match.'}</p>
@@ -1971,95 +2131,88 @@ export function OnlineWorkspace({ composition, onClose, onOpenProfile, accountUs
       <ul className="online-games">
         {games.map(game => <li key={game.matchId}>
           <button className="button quiet" type="button" onClick={() => openGame(game.matchId)} aria-current={game.matchId === focusedId ? 'true' : undefined}>
-            {game.snapshot ? onlineGameTitle(game.snapshot, game.snapshot.yourSeat) : game.matchId}
+            <span className="online-game-title">{game.snapshot ? onlineGameTitle(game.snapshot, game.snapshot.yourSeat) : game.matchId}</span>
+            <span className="online-game-meta">{game.snapshot ? onlineGameMeta(game.snapshot) : ''}</span>
           </button>
           <span className="online-game-status">{game.status === 'live' ? '' : onlineConnectionText(game.status)}</span>
         </li>)}
       </ul>
     </section>}
 
-    {tab === 'profile' && <section className="online-panel" aria-label="Profile and history">
-      <p>{games.length} online game{games.length === 1 ? '' : 's'}.</p>
-      {onOpenProfile && <button className="button secondary" type="button" onClick={onOpenProfile}><Icon name="account" /><span>Public profile</span></button>}
-      <label className="online-field">ID
-        <input value={historyProfile} aria-label="Public profile ID" placeholder="ID" onChange={event => setHistoryProfile(event.target.value)} />
-      </label>
-      <div className="button-row">
-        <button className="button quiet" type="button" disabled={busy} onClick={() => void readHistory()}>Public history</button>
-      </div>
-      <OnlineProfileRemovals
-        busy={busy}
-        accountSignedIn={composition.accountSignedIn}
-        guestSeatAvailable={focusedId !== null && seat !== null}
-        accountDeletion={accountDeletion}
-        accountErasure={accountErasure}
-        guestErasure={guestErasure}
-        onDeleteAccount={() => void deleteOnlineAccount()}
-        onEraseAccount={() => void eraseEverySharedReplay()}
-        onEraseGuest={() => void eraseGuestReplays()}
-      />
-      {history && <OnlinePublicHistory history={history} />}
-      {view && view.result !== null && <div className="button-row">
-        <a className="button quiet" href={`/v1/public/matches/${encodeURIComponent(view.matchId)}/replay`} target="_blank" rel="noreferrer">Public replay</a>
-        <IconButton icon="close" label="Remove public replay" disabled={busy} onClick={() => void removeReplay()} />
-      </div>}
+    {tab === 'profile' && <section className="online-panel online-profile-panel" aria-label="Profile and history">
+      <section className="online-card" aria-label="Look up a player">
+        <div className="online-card-heading"><p>{games.length} online game{games.length === 1 ? '' : 's'}.</p></div>
+        <form className="online-lookup" onSubmit={event => { event.preventDefault(); void readHistory(); }}>
+          <label className="online-field">ID
+            <input value={historyProfile} aria-label="Public profile ID" placeholder="ID" onChange={event => setHistoryProfile(event.target.value)} />
+          </label>
+          <button className="button secondary" type="submit" disabled={busy || historyProfile.trim() === ''}>Public history</button>
+          {onOpenProfile && <button className="button quiet" type="button" onClick={onOpenProfile}><Icon name="account" /><span>Public profile</span></button>}
+        </form>
+        {history && <OnlinePublicHistory history={history} />}
+      </section>
+      {view && view.result !== null && <section className="online-card" aria-label="Replay of this game">
+        <div className="online-card-heading"><h3>This game&apos;s replay</h3><p>{finalResult?.announcement ?? ''}</p></div>
+        <div className="button-row online-labelled-actions">
+          <a className="button quiet" href={`/v1/public/matches/${encodeURIComponent(view.matchId)}/replay`} target="_blank" rel="noreferrer">Public replay</a>
+          <IconButton icon="close" label="Remove public replay" disabled={busy} onClick={() => void removeReplay()} />
+        </div>
+      </section>}
+      <section className="online-card online-privacy" aria-label="Privacy">
+        <div className="online-labelled-actions">
+          <OnlineProfileRemovals
+            busy={busy}
+            accountSignedIn={composition.accountSignedIn}
+            guestSeatAvailable={focusedId !== null && seat !== null}
+            accountDeletion={accountDeletion}
+            accountErasure={accountErasure}
+            guestErasure={guestErasure}
+            onDeleteAccount={() => void deleteOnlineAccount()}
+            onEraseAccount={() => void eraseEverySharedReplay()}
+            onEraseGuest={() => void eraseGuestReplays()}
+          />
+        </div>
+      </section>
     </section>}
 
-    {tab === 'games' && view && position && <div className="match-layout online-match">
+    {tab === 'games' && view && position && <div className="match-layout online-match" ref={matchPanel}>
       <section className="board-column" aria-label="Online match board">
-        <div ref={boardPanel}>
-        {rows.map(row => {
-          // The owner's own seat reads as the account they signed in with.
-          // A signed-in opponent shows the avatar their public profile chose;
-          // a guest or an unnamed account keeps the neutral player badge.
-          // Engine and agent seats read like they do on the offline screen.
-          const mine = row.yours && accountUser ? accountUser : null;
-          const profile = mine ? null : seatProfiles.get(row.label) ?? null;
-          const badge = mine?.imageUrl
-            ? <span className="opponent-logo" title={mine.name}><img src={mine.imageUrl} alt="" width={22} height={22} referrerPolicy="no-referrer" /></span>
-            : row.control && row.control.kind !== 'human'
-              ? <OpponentLogo modelId={row.control.modelLabel ?? ''} />
-              : profile
-                ? <ProfileAvatarView avatar={profile.avatar} profileId={profile.profileId} />
-                : <span className={`player-badge ${row.seat === 'white' ? 'light' : 'dark'}-piece`} aria-hidden="true"><Icon name="user" /></span>;
-          const label = mine ? mine.name : row.label;
-          return <div key={row.seat} className={`player-row ${row.seat}`}>
-            {badge}
-            <div className="player-meta"><div className="player-name"><strong title={label}>{label}</strong><span className="player-control">{row.controlLabel}</span></div></div>
-            <time className={`clock ${reading.activeSeat === row.seat ? 'running' : ''}`} aria-label={`${row.seat} clock ${formatOnlineClock(row.seat === 'white' ? reading.whiteMs : reading.blackMs)}`}>
-              {formatOnlineClock(row.seat === 'white' ? reading.whiteMs : reading.blackMs)}
-            </time>
-          </div>;
-        })}
+        <div ref={boardPanel} className="online-board-stack">
+        {/* The opponent sits above the board and the owner below it, like
+            the offline board. A spectator sees White at the bottom. */}
+        {farRow && renderSeatRow(farRow)}
         <div className="playing-board">
           <ChessBoard
-            orientation={seat === 'black' ? 'black' : 'white'}
+            orientation={orientation}
             model={{ position, identity: view.matchId }}
-            disabled={busy || view.status !== 'active' || sideToMove !== seat || reviewing}
+            disabled={busy || view.status !== 'active' || sideToMove !== seat || reviewing || awaitingEcho}
             visible
             onMove={submitMove}
-            view={{ position, lastMove: null }}
+            view={{ position, lastMove: shownMove ? { from: shownMove.from, to: shownMove.to } : null }}
             premoveColor={null}
             allowPremove={false}
           />
           {promotion && <section className="promotion-panel" aria-label="Promotion">
             <div className="promotion-options">
               {PROMOTIONS.map(piece => <button className="button quiet" type="button" key={piece.value} aria-label={piece.label} onClick={() => void choosePromotion(piece.value)}>
-                <img alt="" width="36" height="36" src={new URL(`./pieces/${position.sideToMove}${piece.value}.svg`, import.meta.url).href} />
+                <img alt="" width="36" height="36" src={pieceImage(position.sideToMove, piece.value, getPieceStyle())} />
               </button>)}
               <IconButton icon="close" label="Cancel promotion" onClick={() => setPromotion(null)} />
             </div>
           </section>}
         </div>
+        {nearRow && renderSeatRow(nearRow)}
         </div>
-        <nav className="board-tools" aria-label="Online board tools">
+        {view.result === null && <nav className="board-tools online-board-tools" aria-label="Online board tools">
           <ScreenshotButton target={boardPanel} />
-          <IconButton icon="draw" label="Offer a draw" disabled={busy || view.status !== 'active'} onClick={() => setConfirm('draw')} />
-          <IconButton icon="undo" label="Offer a takeback" disabled={busy || !takebackAllowed} onClick={() => setConfirm('takeback')} />
-          <IconButton icon="resign" label="Resign game" disabled={busy || view.status !== 'active'} onClick={() => setConfirm('resign')} />
-          {seat && <IconButton icon="account" label="Take over" disabled={busy || view.status !== 'active'} onClick={() => void takeOverSeat()} />}
-          {seat && agentLabel && <IconButton icon="change" label="Hand to agent" disabled={busy || view.status !== 'active'} onClick={() => void handOverSeatToAgent()} />}
-        </nav>
+          {seat && <>
+            <IconButton icon="draw" label="Offer a draw" disabled={busy || view.status !== 'active'} onClick={() => setConfirm('draw')} />
+            <IconButton icon="undo" label="Offer a takeback" disabled={busy || !takebackAllowed} onClick={() => setConfirm('takeback')} />
+            <IconButton icon="resign" label="Resign game" disabled={busy || view.status !== 'active'} onClick={() => setConfirm('resign')} />
+            {(ownSeatIsAgent || ownSeatRunsAgent) && <IconButton icon="account" label="Take over" disabled={busy || view.status !== 'active'} onClick={() => void takeOverSeat()} />}
+            {!ownSeatIsAgent && agentLabel && <IconButton icon="change" label="Hand to agent" disabled={busy || view.status !== 'active'} onClick={() => void handOverSeatToAgent()} />}
+          </>}
+        </nav>}
         {confirm && <OnlineConfirmPanel
           action={confirm}
           busy={busy}
@@ -2100,21 +2253,24 @@ export function OnlineWorkspace({ composition, onClose, onOpenProfile, accountUs
               onClick={() => composition.rebindAgentSeat(view.matchId, seat, entry.id)}>{entry.label}</button>)}
           </div>
         </div>}
-        {view.result !== null && <div className="button-row">
-          {view.result.kind !== 'abort' && <><button className="button secondary" type="button" onClick={() => makeVideo('review')}>Review game</button><button className="button secondary" type="button" onClick={() => makeVideo('video')}>Make a video about it</button></>}
-          <button className="button quiet" type="button" disabled={busy} onClick={() => void proposeRematch()}>Propose rematch</button>
-          <button className="button quiet" type="button" disabled={busy} onClick={() => void readRematchOffer()}>Check for a rematch</button>
-          {rematchChoice === 'accept' && <IconButton icon="check" label="Accept rematch" variant="default" disabled={busy} onClick={() => void acceptRematch()} />}
-          {rematchChoice === 'open' && <IconButton icon="check" label="Open the rematch" variant="default" disabled={busy} onClick={() => void acceptRematch()} />}
-        </div>}
-        {rematch !== null && <p className="online-rematch" role="status">{rematchStatusText(rematch, now)}</p>}
-        <div className="match-status" role="status">
-          <h2 className="status-heading">{status}</h2>
-        </div>
       </section>
       <aside className="moves-sidebar" aria-label="Online moves">
+        {finalResult && <GameResultCard
+          result={finalResult}
+          newGameLabel={rematchChoice === 'accept' ? 'Accept rematch' : rematchChoice === 'open' ? 'Open the rematch'
+            : rematch?.proposedByViewer && rematch.status !== 'accepted' ? 'Rematch proposed' : 'Rematch'}
+          onNewGame={() => { if (rematchChoice === 'accept' || rematchChoice === 'open') void acceptRematch(); else if (!rematch?.proposedByViewer) void proposeRematch(); }}
+          {...(view.result?.kind !== 'abort' ? { onReview: () => makeVideo('review'), onMakeVideo: () => makeVideo('video') } : {})}>
+          <button className="button quiet" type="button" onClick={() => { setTab('new'); }}>New game</button>
+        </GameResultCard>}
+        {rematch !== null && <p className="online-rematch" role="status">{rematchStatusText(rematch, now)}</p>}
         <div className="moves-heading"><h2>Moves</h2><span className="count" aria-label={`Move ${ply} of ${appliedMoves.length}`}>{ply}/{appliedMoves.length}</span></div>
         <MoveList moves={appliedMoves} selectedPly={ply} visible onSelect={next => setReview({ count: moveCount, ply: next })} />
+        {!finalResult && <div className="match-status" role="status"
+          data-turn={!reviewing && sideToMove ? (sideToMove === 'white' ? 'w' : 'b') : undefined}
+          data-check={!reviewing && checkedColor(position) ? 'true' : undefined}>
+          <div className="status-result"><h2 className="status-heading">{reviewing ? `${ply}/${moveCount}` : status}</h2></div>
+        </div>}
         <nav className="history-controls" aria-label="Move history"><div className="button-row">
           <IconButton icon="first" label="First" onClick={() => setReview({ count: moveCount, ply: 0 })} disabled={ply === 0} aria-keyshortcuts="Home" />
           <IconButton icon="back" label="Previous" onClick={() => setReview({ count: moveCount, ply: Math.max(0, ply - 1) })} disabled={ply === 0} aria-keyshortcuts="ArrowLeft" />
@@ -2124,7 +2280,6 @@ export function OnlineWorkspace({ composition, onClose, onOpenProfile, accountUs
       </aside>
     </div>}
 
-    {view && view.result !== null && <p className="online-result">{onlineResultText(view)}</p>}
     {/*
       The polite status stays mounted, so a screen reader announces every
       status of the screen. A failure is not repeated here: the visible error

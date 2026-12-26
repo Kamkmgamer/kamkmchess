@@ -67,8 +67,10 @@
   gap: clamp(24px, 3vw, 48px);
 }
 .online-workspace .online-match .moves-sidebar {
-  height: calc(var(--online-board-size) + 102px);
-  margin-top: 48px;
+  align-self: start;
+  height: calc(var(--online-board-size) + 96px);
+  margin-top: 0;
+  contain: size;
 }
 /* The failure of an action is shown, not only announced. */
 .online-error { margin: 0; padding: 8px 10px; color: var(--error); background: var(--error-bg); border-radius: 6px; overflow-wrap: anywhere; }
@@ -145,21 +147,6 @@
 .online-queue-path { border-color: color-mix(in srgb, var(--green) 34%, var(--edge)); }
 .online-friend-path { gap: 16px; }
 .online-path-heading { align-items: flex-start; }
-.online-path-badge {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  min-height: 28px;
-  padding: 4px 9px;
-  border: 1px solid var(--edge);
-  border-radius: 999px;
-  color: var(--dim);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.online-path-badge::before { content: attr(data-label); }
-.online-path-badge.is-ready { color: var(--green); border-color: color-mix(in srgb, var(--green) 42%, var(--edge)); }
 .online-connect-agent { width: fit-content; }
 .online-agent-ready { margin: 0; color: var(--green); font-size: 13px; font-weight: 600; }
 .online-queue-path .icon-button,
@@ -213,17 +200,7 @@
 .online-queue-status-copy { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
 .online-queue-status h3 { margin: 0; font-size: 17px; letter-spacing: -.02em; }
 .online-queue-status p { margin: 4px 0 0; color: var(--dim); }
-.online-queue-live-dot {
-  width: 10px;
-  height: 10px;
-  flex: 0 0 10px;
-  margin-top: 6px;
-  border-radius: 50%;
-  background: var(--green);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--green) 18%, transparent);
-}
 .online-queue-status-expired { border-color: color-mix(in srgb, var(--warning) 55%, var(--edge)); background: color-mix(in srgb, var(--warning) 8%, var(--panel)); }
-.online-queue-status-expired .online-queue-live-dot { background: var(--warning); box-shadow: 0 0 0 4px color-mix(in srgb, var(--warning) 18%, transparent); }
 .online-queue-status-matched,
 .online-queue-status-assigned { border-color: color-mix(in srgb, var(--green) 66%, var(--edge)); }
 
@@ -243,13 +220,151 @@
   .online-queue-status .button { flex: 1; }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .online-queue-status-searching .online-queue-live-dot { animation: online-queue-pulse 1.8s ease-in-out infinite; }
-}
-@keyframes online-queue-pulse {
-  0%, 100% { opacity: .55; transform: scale(.9); }
-  50% { opacity: 1; transform: scale(1.1); }
-}
 /* The identity badge of an online seat follows the offline player rows. */
 .online-match .profile-avatar { width: 32px; height: 32px; flex: 0 0 32px; }
 .online-match .player-badge { cursor: default; }
+
+/* ---- Lobby polish ------------------------------------------------------ */
+.online-path-heading h3,
+.online-path-heading p { margin-block-start: 0; }
+.online-path-heading h3 { margin: 0; font-size: 19px; letter-spacing: -.025em; }
+/* Panels hold their content at the top instead of spreading it over the row. */
+.online-friend-panel { align-content: start; }
+.online-friend-grid.is-single { grid-template-columns: minmax(0, 1fr); }
+/* A disabled primary action reads as unavailable, not as the chosen one. */
+.online-workspace .button.primary:disabled {
+  opacity: 1;
+  background: transparent;
+  border-color: var(--edge);
+  color: var(--dim);
+  box-shadow: none;
+}
+/* The invitation link: the field, the copy action and what happens next. */
+.online-invite-link { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px 10px; width: 100%; }
+.online-invite-link .online-field { min-width: 0; }
+.online-invite-link .online-field input { width: 100%; text-overflow: ellipsis; }
+.online-invite-link > .button { min-height: 40px; }
+.online-invite-next { grid-column: 1 / -1; margin: 0; color: var(--dim); font-size: 13px; }
+/* The invitations of the owner: state, a short code and two quiet icons. */
+.online-friend-panel .online-entries,
+.online-queue-path .online-entries { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; width: 100%; }
+.online-entries li {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 10px;
+  padding: 6px 6px 6px 12px; border: 1px solid var(--edge); border-radius: 10px; background: var(--panel);
+}
+.online-entries .online-entry-state { color: var(--ink); font-size: 13px; font-weight: 600; }
+.online-entries .online-entry-name,
+.online-entries .online-entry-context { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.online-friend-grid .online-entries .icon-button,
+.online-queue-path .online-entries .icon-button { width: 36px; height: 36px; min-height: 36px; flex: 0 0 36px; padding: 0; justify-content: center; }
+.online-friend-grid .online-entries .icon-button::after,
+.online-queue-path .online-entries .icon-button::after { content: none; }
+/* A published invitation link opens on the invitation itself. */
+.online-invite-hero {
+  width: 100%;
+  padding: 22px;
+  border: 1px solid color-mix(in srgb, var(--green) 50%, var(--edge));
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--green) 7%, var(--panel));
+}
+.online-invite-hero-heading h3 { margin: 0 0 4px; font-size: 22px; letter-spacing: -.03em; }
+.online-invite-hero-heading p { margin: 0; font-size: 15px; color: var(--ink); }
+.online-invite-hero .icon-button { width: auto; height: auto; min-height: 42px; flex: 0 1 auto; display: inline-flex; gap: 8px; padding-inline: 16px; }
+.online-invite-hero .icon-button::after { content: attr(aria-label); font-size: 14px; }
+
+/* ---- Match polish ------------------------------------------------------ */
+.online-board-stack { display: flex; flex-direction: column; }
+.online-match .board-column > :is(.online-confirm, .online-offers, .online-recovery, .online-decisions) { margin-top: 10px; }
+/* Offers, confirmations and the offline opponent are cards with named actions. */
+.online-offers { display: grid; gap: 8px; }
+.online-offers > p,
+.online-offer,
+.online-recovery,
+.online-decisions {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px;
+  margin: 0; padding: 12px 14px; border: 1px solid var(--edge); border-radius: 10px; background: var(--panel);
+}
+.online-offers > p { color: var(--dim); }
+.online-offer { border-color: color-mix(in srgb, var(--warning) 50%, var(--edge)); background: color-mix(in srgb, var(--warning) 8%, var(--panel)); }
+.online-offer p,
+.online-recovery p,
+.online-decisions p { margin: 0; font-weight: 600; }
+.online-offer .button-row,
+.online-recovery .button-row,
+.online-decisions .button-row { gap: 8px; }
+.online-offer .icon-button,
+.online-recovery .icon-button { width: auto; height: auto; min-height: 38px; flex: 0 1 auto; display: inline-flex; gap: 8px; padding-inline: 12px; }
+.online-offer .icon-button::after,
+.online-recovery .icon-button::after { content: attr(aria-label); font-size: 13px; }
+.online-confirm { width: 100%; grid-template-columns: minmax(0, 1fr) auto; align-items: center; justify-items: stretch; padding: 12px 14px; border-radius: 10px; }
+.online-confirm .button-row { justify-content: flex-end; }
+.online-match .player-row .player-control { color: var(--dim); }
+.online-match .moves-sidebar .game-result-card { margin: 10px 10px 0; }
+.online-rematch { margin: 8px 12px 0; color: var(--dim); font-size: 13px; }
+
+@media (max-width: 760px) {
+  .online-invite-link { grid-template-columns: minmax(0, 1fr); }
+  .online-confirm { grid-template-columns: minmax(0, 1fr); }
+  .online-invite-hero { padding: 16px; }
+}
+
+/* ---- Profile and history ----------------------------------------------- */
+.online-profile-panel { width: min(100%, 760px); gap: 14px; justify-items: stretch; }
+.online-card { display: grid; gap: 14px; padding: 18px; border: 1px solid var(--edge); border-radius: 14px; background: var(--panel); }
+.online-card-heading h3 { margin: 0; font-size: 18px; letter-spacing: -.02em; }
+.online-card-heading p { margin: 4px 0 0; color: var(--dim); font-size: 13px; }
+.online-card-heading p:empty { display: none; }
+.online-lookup { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.online-lookup .online-field { flex: 1 1 240px; }
+.online-lookup .online-field input { width: 100%; }
+/* Destructive and replay actions carry their names, not a bare cross. */
+.online-labelled-actions { display: grid; gap: 10px; }
+.online-labelled-actions .button-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.online-labelled-actions .icon-button { width: auto; height: auto; min-height: 40px; flex: 0 1 auto; display: inline-flex; gap: 8px; padding-inline: 12px; border-color: var(--edge); }
+.online-labelled-actions .icon-button::after { content: attr(aria-label); font-size: 13px; }
+.online-labelled-actions p { margin: 0; color: var(--dim); font-size: 13px; }
+.online-privacy .icon-button { color: var(--error); }
+.online-card .online-games li { padding: 8px 0; border-top: 1px solid var(--edge); }
+/* The game list: who you play, then your seat, clock and state. */
+.online-games > li > .button { display: grid; justify-items: start; gap: 2px; width: 100%; min-height: 52px; padding: 8px 12px; border: 1px solid var(--edge); border-radius: 10px; background: var(--panel); }
+.online-games > li > .button[aria-current='true'] { border-color: color-mix(in srgb, var(--green) 55%, var(--edge)); }
+.online-game-title { font-weight: 650; color: var(--ink); }
+.online-game-meta { font-size: 12px; color: var(--dim); font-weight: 500; }
+.online-new-panel > .online-friend-panel.online-invite-hero { grid-column: 1 / -1; justify-self: stretch; }
+.online-new-panel > .online-friend-panel.online-invite-hero::before { content: none; }
+.online-invite-hero .online-field input { width: min(100%, 420px); }
+/* Name and seat share one line so the captured tray fits the 48px row. */
+.online-match .player-name { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.online-match .player-name .player-control { margin-top: 0; flex: 0 0 auto; }
+.online-games > li > .button { text-align: left; }
+
+@media (max-width: 760px) {
+  /* A finished game shows its whole result card; the move list scrolls on its own. */
+  .online-workspace .online-match .moves-sidebar:has(.game-result-card) { height: auto; contain: none; }
+  .online-workspace .online-match .moves-sidebar:has(.game-result-card) .move-scroll { max-height: 220px; }
+  .online-match .moves-sidebar .game-result-card { grid-template-columns: minmax(0, 1fr); }
+  .online-match .moves-sidebar .game-result-actions { display: grid; grid-template-columns: 1fr 1fr; }
+  .online-match .moves-sidebar .game-result-actions .button { width: 100%; }
+  /* Offers stack their actions under the sentence. */
+  .online-offer,
+  .online-recovery { display: grid; }
+  .online-offer .button-row,
+  .online-recovery .button-row { display: grid; grid-template-columns: 1fr 1fr; }
+  .online-offer .icon-button,
+  .online-recovery .icon-button { width: 100%; justify-content: center; }
+  .online-offer .icon-button::after,
+  .online-recovery .icon-button::after { white-space: nowrap; }
+}
+
+@media (max-width: 760px), (max-width: 1000px) and (max-height: 500px) {
+  /* Online hides the status strip once a game ends, so its card keeps the
+     headline and the rematch that the offline phone card leaves out. */
+  .minimal-workspace .online-match .game-result-card[data-video] .game-result-summary { display: flex; margin-bottom: 10px; }
+  .minimal-workspace .online-match .game-result-card[data-video] .game-result-new { display: inline-flex; justify-content: center; }
+  .minimal-workspace .online-match .game-result-card:not([data-video]) { display: grid; }
+  /* The sticky screen heading never covers the opponent's row. */
+  .online-workspace .online-match { scroll-margin-top: calc(72px + env(safe-area-inset-top)); }
+  .minimal-workspace .online-workspace .online-offer .icon-button,
+  .minimal-workspace .online-workspace .online-recovery .icon-button { width: 100%; max-width: none; flex: 1 1 auto; height: auto; min-height: 44px; padding-inline: 10px; }
+}
+.online-workspace .online-match { scroll-margin-top: 16px; }

@@ -47,7 +47,9 @@ export function onlineControlLabel(control: SeatControl | null | undefined): str
   if (control.kind === 'human') return 'Human';
   if (control.kind === 'engine') {
     const label = control.modelLabel ?? 'Stockfish 19 Lite';
-    return `Engine · ${label} (browser)`;
+    // The service already names the browser engine "Stockfish 19 Lite
+    // (browser)", so the suffix is added only when the label lacks it.
+    return /\(browser\)\s*$/i.test(label) ? `Engine · ${label}` : `Engine · ${label} (browser)`;
   }
   const label = control.modelLabel ?? 'Agent';
   return `Agent · ${label}`;

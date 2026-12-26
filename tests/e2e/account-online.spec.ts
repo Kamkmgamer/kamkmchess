@@ -128,6 +128,10 @@ async function showGames(page: Page): Promise<void> {
 /** The point of a square on the online board of the page. */
 async function point(page: Page, square: string, flipped = false) {
   const board = page.getByRole('region', { name: 'Online match board' }).locator('cg-board');
+  // The board can sit below the fold of the online panel. A mouse click
+  // outside the viewport reaches no square, so the board is brought into
+  // view before its squares are measured.
+  await board.scrollIntoViewIfNeeded();
   const box = await board.boundingBox();
   if (!box) throw new Error('The board is missing');
   const file = square.charCodeAt(0) - 97;
@@ -147,6 +151,12 @@ async function point(page: Page, square: string, flipped = false) {
 async function waitForAssignment(page: Page, timeoutMs = 150_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
+    // Entering the queue moves the owner to the Games section, so the
+    // assignment shows there as the "Open game" action of the queue status.
+    // The "Matched." line belongs to the New play section and is only visible
+    // when the case stays on that section.
+    const opened = page.getByRole('region', { name: 'Queue status' }).getByRole('button', { name: 'Open game' });
+    if (await opened.isVisible().catch(() => false)) return;
     const matched = page.getByRole('status').filter({ hasText: 'Matched.' }).first();
     if (await matched.isVisible().catch(() => false)) return;
     const retry = page.getByRole('button', { name: 'Retry', exact: true });

@@ -181,10 +181,8 @@ describe('the setup of a friend invitation', () => {
 describe('the preview of a friend invitation', () => {
   it('shows the inviter, the color, the clock and the custom board', () => {
     const text = friendInvitationPreview(invitation({ startingFen: CUSTOM_FEN }));
-    expect(text).toContain('Guest');
-    expect(text).toContain('white');
-    expect(text).toContain('Your color black');
-    expect(text).toContain('5+2');
+    expect(text).toContain('Guest invites you to a 5+2 game.');
+    expect(text).toContain('You play Black.');
     // The board the inviter chose is visible before the acceptance.
     expect(text).toContain(CUSTOM_FEN);
   });

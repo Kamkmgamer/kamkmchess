@@ -4101,19 +4101,22 @@ export function createOnlineComposition(options: OnlineCompositionOptions): Onli
     }, ONLINE_QUEUE_POLL_INTERVAL_MS);
   }
 
-  /** Reports in for every attached match. */
+  /**
+   * Reports in for every attached match.
+   *
+   * The composition calls this on every change of the workspace, and a live
+   * game changes more often than the heartbeat interval. An armed beat
+   * therefore keeps its time: restarting it on every change would starve the
+   * heartbeat during active play, the presence lease would lapse and the
+   * opponent would see an active player as offline.
+   */
   function scheduleHeartbeat(): void {
-    if (suspended) return;
-    if (heartbeatTimer !== null) {
-      timers.clearTimer(heartbeatTimer);
-      heartbeatTimer = null;
-    }
-    if (disposed) return;
-    const attached = workspace.games;
-    if (attached.length === 0) return;
+    if (suspended || disposed) return;
+    if (heartbeatTimer !== null) return;
+    if (workspace.games.length === 0) return;
     heartbeatTimer = timers.setTimer(() => {
       heartbeatTimer = null;
-      for (const game of attached) {
+      for (const game of workspace.games) {
         const client = presenceClient(game.matchId, game.seat);
         if (!client) continue;
         void client.heartbeat().catch(() => {
