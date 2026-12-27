@@ -62,6 +62,7 @@ import { AGENT_TIME_CONTROL, agentBridge, createAgentSelection, isAgentSelection
 import type { AgentGameView, AgentStartOptions } from '../agents/index.js';
 import { remoteEndpoint, seatPrompt } from '../agents/remote.js';
 import { AGENT_RULES_PATH } from '../agents/rules.js';
+import { fetchAgentBoardsAvailability } from '../agents/boards.js';
 import { reportAgentGame } from '../agents/report.js';
 import type { PlayerSelectionV1 } from '../storage/index.js';
 import { BROWSER_ENGINES, stopBrowserEngines, stopUnusedBrowserEngines } from '../engines/browser.js';
@@ -100,10 +101,20 @@ import { RightGameSidebar } from '../navigation/RightGameSidebar.js';
 import { LeftGameRail } from '../navigation/LeftGameRail.js';
 import { readSidebarPreferences } from '../navigation/sidebar-preferences.js';
 import { NewGameSetup } from './NewGameSetup.js';
+import { ModelMindPanel } from './ModelMindPanel.js';
+import { extractMovePlans } from '../history-cost/inspector.js';
+import { exportCheckpointPgn } from '../pgn/index.js';
+import type { GameReplay } from '../review/replay.js';
+import type { AnalysisMove } from './AnalysisPage.js';
 const RecapPage = lazy(() => import('./RecapPage.js'));
 const GameReviewPage = lazy(() => import('./GameReviewPage.js'));
 const ImportGamePage = lazy(() => import('./ImportGamePage.js'));
 import type { NewGameDraft, SetupImport, StartedSidebarGame } from './NewGameSetup.js';
+const AnalysisPage = lazy(() => import('./AnalysisPage.js'));
+const PgnImportPage = lazy(() => import('./PgnImportPage.js'));
+const SavedGamesPage = lazy(() => import('./SavedGamesPage.js'));
+const PuzzlesPage = lazy(() => import('./PuzzlesPage.js'));
+const GauntletPage = lazy(() => import('./GauntletPage.js'));
 import { resultDeclarationAvailability, resultDeclarationCopy } from './result-declaration.js';
 import type { ResultDeclarationChoice } from './result-declaration.js';
 
@@ -112,6 +123,7 @@ interface AppProps {
   readonly composition: MatchComposition;
   readonly initialSession: LocalGameSession;
   readonly initialSnapshot: ControllerSnapshotV1;
+  readonly onOpenAccountGame?: (gameId: string) => Promise<void>;
   readonly onOpenAccount?: () => void;
   /** The online composition. It is absent when online play is not configured. */
   readonly online?: OnlineComposition | null;
@@ -185,8 +197,10 @@ function agentGameView(snapshot: ControllerSnapshotV1): AgentGameView {
   };
 }
 
-export function App({ composition, initialSession, initialSnapshot, onOpenAccount, online, onOpenProfile, profileClient = null, onSignIn, onlineResolveNamespace, onlineConnectionStore, accountIdentity }: AppProps) {
+export function App({ composition, initialSession, initialSnapshot, onOpenAccount, onOpenAccountGame, online, onOpenProfile, profileClient = null, onSignIn, onlineResolveNamespace, onlineConnectionStore, accountIdentity }: AppProps) {
   const onlineRoute = new URLSearchParams(window.location.search).get('online');
+  const toolRoute = new URLSearchParams(window.location.search).get('tool');
+  const initialTool = (toolRoute === 'pgn' || toolRoute === 'analysis' || toolRoute === 'puzzles' || toolRoute === 'gauntlet' || toolRoute === 'library') ? toolRoute : null;
   const routedOnlineTab = onlineRoute === 'profile' ? 'profile' : onlineRoute === 'new' ? 'new' : 'games';
   const [session, setSession] = useState(initialSession);
   const [snapshot, setSnapshot] = useState(initialSnapshot);
@@ -201,7 +215,7 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
   const [sound, setSound] = useState(isSoundEnabled);
   const [promotion, setPromotion] = useState<PromotionMove | null>(null);
   // A hosted agent link opens on the game itself, never on the setup panel.
-  const [setupOpen, setSetupOpen] = useState(() => !initialSession.hosted && !onlineRoute &&
+  const [setupOpen, setSetupOpen] = useState(() => !initialSession.hosted && !onlineRoute && !initialTool &&
     (new URLSearchParams(window.location.search).get('setup') === 'new' || !readSidebarPreferences().collapsed));
   const [setupRequest, setSetupRequest] = useState(0);
   const [setupStartingFen, setSetupStartingFen] = useState<string | undefined>();
@@ -211,7 +225,13 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
   // The import screen keeps its game while a video or review of it is open.
   const [importOpen, setImportOpen] = useState(false);
   const [importSession, setImportSession] = useState<ImportSession | null>(null);
-  const [tool, setTool] = useState<'settings' | 'position' | 'archive' | 'move' | 'agents' | null>(null);
+  const [tool, setTool] = useState<'settings' | 'position' | 'archive' | 'move' | 'agents' | 'library' | 'analysis' | 'pgn' | 'puzzles' | 'gauntlet' | null>(initialTool);
+  const [analysisInput, setAnalysisInput] = useState<{
+    readonly startingFen: string;
+    readonly initialMoves: readonly AnalysisMove[];
+    readonly whiteLabel: string;
+    readonly blackLabel: string;
+  } | null>(null);
   const [recap, setRecap] = useState<RecapInput | null>(null);
   const [recapError, setRecapError] = useState<string | null>(null);
   const [resultPrompt, setResultPrompt] = useState<ResultDeclarationChoice | null>(null);
@@ -236,6 +256,7 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
   const [sidebarTab, setSidebarTab] = useState<'moves' | 'chat'>('moves');
   /** The finished game this browser reported to the agent leaderboard, if it did. */
   const [agentReport, setAgentReport] = useState<{ gameId: string; sent: boolean } | null>(null);
+  const [agentBoardsAvailable, setAgentBoardsAvailable] = useState<boolean | null>(null);
   /** The engine seat's realized think times of one game, accumulated while it moved, for the browser-board report. */
   const [engineThink, setEngineThink] = useState<{ gameId: string; sumMs: number; moves: number } | null>(null);
   const [onlineOpen, setOnlineOpen] = useState(() => onlineRoute === 'new' || onlineRoute === 'profile');
@@ -1189,8 +1210,11 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
       const name = reportedAgentName(side);
       return name === null ? player.modelRoutingId : name;
     }
-    return isEngineSelection(player) ? BROWSER_ENGINES[engineSettings(player).engineId].name
-      : player.kind === 'model' ? player.modelRoutingId : side === 'white' ? 'White' : 'Black';
+    if (isEngineSelection(player)) {
+      const cfg = engineSettings(player);
+      return `${BROWSER_ENGINES[cfg.engineId].name}${cfg.elo ? ` (${cfg.elo})` : ''}`;
+    }
+    return player.kind === 'model' ? player.modelRoutingId : side === 'white' ? 'White' : 'Black';
   };
   const finalResult = final ? describeResult(snapshot.checkpoint.result, { label: playerLabel, viewer: humanColor }) : null;
   const finalEvent = finalEventId(snapshot);
@@ -1203,7 +1227,7 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
   const result = snapshot.checkpoint.result;
   const practiceOffered = result.kind === 'final' && PRACTICE_REASONS.has(result.reason) && result.winner === humanColor && hostedGame === null;
   /** The finished model seat against the browser's engine this device could report to the browser board, if there is one. Hosted games are recorded by the server already and never reported twice. */
-  const agentReportOffer = (() => {
+  const eligibleAgentReport = (() => {
     if (!final || hostedGame !== null || publicConfig.apiBaseUrl === null) return null;
     if (snapshot.checkpoint.result.kind !== 'final') return null;
     const seats = snapshot.checkpoint.selections.players;
@@ -1233,6 +1257,16 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
       moveCount: history.count,
     };
   })();
+  const canOfferAgentReport = eligibleAgentReport !== null;
+  useEffect(() => {
+    if (!canOfferAgentReport || agentBoardsAvailable !== null) return;
+    let live = true;
+    void fetchAgentBoardsAvailability(publicConfig.apiBaseUrl).then(available => {
+      if (live) setAgentBoardsAvailable(available);
+    });
+    return () => { live = false; };
+  }, [canOfferAgentReport, agentBoardsAvailable]);
+  const agentReportOffer = agentBoardsAvailable === true ? eligibleAgentReport : null;
   const reportAgentResult = () => {
     if (!agentReportOffer) return;
     const offer = agentReportOffer;
@@ -1245,7 +1279,41 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
     ...(generationJournal?.retainedMessages.map(message => `${message.role}: ${message.content}`) ?? []),
     ...(generationJournal?.discardedMessages.map(message => `Undone ${message.role}: ${message.content}`) ?? []),
   ].join('\n\n');
-  const openTool = (next: typeof tool) => { setRecap(null); setImportOpen(false); setTool(next); setFeedback(''); setCoordinateError(''); };
+  const openTool = (next: typeof tool) => {
+    setRecap(null); setImportOpen(false);
+    if (next === 'analysis') {
+      setAnalysisInput({
+        startingFen: snapshot.checkpoint.rules.startingFen,
+        initialMoves: snapshot.checkpoint.rules.moves.slice(0, history.ply).map(m => ({
+          uci: `${m.from}${m.to}${m.promotion ?? ''}`,
+          san: m.san,
+          fenAfter: m.fenAfter,
+          from: m.from,
+          to: m.to,
+        })),
+        whiteLabel: playerLabel('white'),
+        blackLabel: playerLabel('black'),
+      });
+    }
+    setTool(next); setFeedback(''); setCoordinateError('');
+  };
+  const openAnalysisCustom = (input: { startingFen: string; initialMoves?: readonly AnalysisMove[]; whiteLabel?: string; blackLabel?: string }) => {
+    setRecap(null); setImportOpen(false);
+    setAnalysisInput({
+      startingFen: input.startingFen,
+      initialMoves: input.initialMoves ?? [],
+      whiteLabel: input.whiteLabel ?? 'White',
+      blackLabel: input.blackLabel ?? 'Black',
+    });
+    setTool('analysis');
+    setFeedback('');
+  };
+  const openReplayView = (replay: GameReplay, initialView: 'review' | 'video', movePlans?: ReadonlyMap<number, string> | null) => {
+    stopBrowserEngines();
+    setTool(null);
+    setRecapError(null);
+    setRecap({ replay, boardStyle, pieceStyle, orientation, initialView, ...(movePlans ? { movePlans } : {}) });
+  };
   const openImport = () => { setRecap(null); setTool(null); setRecoveryOpen(false); setSetupOpen(false); if (onlineVisible) closeOnline(); setImportOpen(true); };
   /** Opens the video or review of an imported game straight from its record. */
   const openImportedRecap = (game: ImportedGame, initialView: 'review' | 'video') => {
@@ -1269,13 +1337,49 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
       };
       // A video can be made at any point; an unfinished game ends on its current position.
       const replay = captureReplay(snapshot.checkpoint, { white: recapLabel('white'), black: recapLabel('black') }, { allowUnfinished: true });
-      stopBrowserEngines(); setRecapError(null);
-      setRecap({ replay, boardStyle, pieceStyle, orientation, initialView });
+      const plans = extractMovePlans(generationJournal, snapshot.checkpoint.rules.moves);
+      openReplayView(replay, initialView, plans.size > 0 ? plans : null);
     } catch (error) { setRecapError(conciseError(error)); }
   };
   const downloadArchive = () => {
     const url = URL.createObjectURL(new Blob([JSON.stringify({ checkpoint: snapshot.checkpoint, conversation: generationJournal }, null, 2)], { type: 'application/json' }));
     const link = document.createElement('a'); link.href = url; link.download = `chess-${session.gameId}.json`; link.click(); URL.revokeObjectURL(url);
+  };
+  const currentPgnText = () => exportCheckpointPgn(
+    snapshot.checkpoint,
+    { white: playerLabel('white'), black: playerLabel('black') },
+    extractMovePlans(generationJournal, snapshot.checkpoint.rules.moves),
+  );
+  const downloadPgn = () => {
+    const url = URL.createObjectURL(new Blob([currentPgnText()], { type: 'application/x-chess-pgn' }));
+    const link = document.createElement('a'); link.href = url; link.download = `chess-${session.gameId}.pgn`; link.click(); URL.revokeObjectURL(url);
+  };
+  const copyPgn = () => {
+    if (navigator.clipboard) {
+      void navigator.clipboard.writeText(currentPgnText()).then(() => setFeedback('PGN copied.')).catch(() => setFeedback('Could not copy PGN.'));
+    }
+  };
+  const openSavedLocalGame = async (gameId: string) => {
+    generationController.current?.abort();
+    practiceController.current?.abort();
+    if (composition.namespace.kind === 'account') {
+      if (!onOpenAccountGame) throw new Error('Account games are unavailable.');
+      await onOpenAccountGame(gameId);
+      setTool(null);
+      return;
+    }
+    const opened = await composition.openSavedGame(gameId);
+    const reconciled = await opened.controller.reconcile();
+    setRecap(null);
+    setTool(null);
+    setSession(opened);
+    setSnapshot(reconciled);
+    setOrientation(reconciled.checkpoint.selections.players.white.kind === 'model' && reconciled.checkpoint.selections.players.black.kind === 'human' ? 'black' : 'white');
+    setAutoGeneration(false);
+    setGenerationState('idle');
+    setGenerationDetail('');
+    setJournalRefresh(revision => revision + 1);
+    setFeedback('Saved game opened.');
   };
   const openAgents = () => { setCatalogRefresh(value => value + 1); openTool('agents'); };
   const showEvaluation = (spectator || (hostedGame !== null && !seatJoined)) && !focusPage && !setupOpen;
@@ -1389,8 +1493,16 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
         onClose={() => setImportOpen(false)} />
       {recapError && <p role="alert">{recapError}</p>}
     </Suspense>}
-    {recap && <Suspense fallback={<p role="status">Loading game?</p>}>{recap.initialView === 'review'
-      ? <GameReviewPage input={recap} onClose={() => { setRecap(null); requestAnimationFrame(() => resultStatus.current?.focus()); }} />
+    {recap && <Suspense fallback={<p role="status">Loading game…</p>}>{recap.initialView === 'review'
+      ? <GameReviewPage
+          input={recap}
+          connectionStore={composition.connectionStore}
+          namespace={composition.namespace}
+          onAnalyze={fen => openAnalysisCustom({ startingFen: fen, whiteLabel: recap.replay.players.white, blackLabel: recap.replay.players.black })}
+          onMakeVideo={() => setRecap(current => current ? { ...current, initialView: 'video' } : null)}
+          onOpenPuzzles={() => openTool('puzzles')}
+          onClose={() => { setRecap(null); requestAnimationFrame(() => resultStatus.current?.focus()); }}
+        />
       : <RecapPage key={`${recap.replay.gameId}/${recap.replay.lineId}`} input={recap} onClose={() => { setRecap(null); requestAnimationFrame(() => resultStatus.current?.focus()); }} />}</Suspense>}
     {!focusPage && <header className="topbar">
       <IconButton className="button quiet icon-button topbar-menu" icon="menu" label="Menu" onClick={() => setMenuOpen(true)} />
@@ -1426,16 +1538,69 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
         onAgentConnected={() => setCatalogRefresh(value => value + 1)}
         {...(onOpenProfile ? { onOpenProfile } : {})} />
     </div>}
-    {tool && <section className={tool === 'settings' ? 'focus-page settings-page' : 'focus-page'} aria-label={tool === 'agents' ? 'Your agents' : 'Match tools'}>
-      <div className="panel-heading"><h2>{tool === 'move' ? 'Move' : tool === 'agents' ? 'Your agents' : tool.charAt(0).toUpperCase() + tool.slice(1)}</h2><IconButton icon="close" label="Close" onClick={() => tool === 'settings' ? flyBoard(() => setTool(null)) : setTool(null)} /></div>
+    {tool === 'analysis' && <Suspense fallback={<p role="status">Loading analysis…</p>}>
+      <AnalysisPage
+        startingFen={analysisInput?.startingFen ?? snapshot.checkpoint.rules.startingFen}
+        initialMoves={analysisInput?.initialMoves ?? []}
+        orientation={orientation}
+        whiteLabel={analysisInput?.whiteLabel ?? playerLabel('white')}
+        blackLabel={analysisInput?.blackLabel ?? playerLabel('black')}
+        onPlayFromHere={fen => openSetup(fen)}
+        onClose={() => setTool(null)}
+      />
+    </Suspense>}
+    {tool === 'pgn' && <Suspense fallback={<p role="status">Loading PGN import…</p>}>
+      <PgnImportPage
+        onClose={() => setTool(null)}
+        onReview={replay => openReplayView(replay, 'review')}
+        onMakeVideo={replay => openReplayView(replay, 'video')}
+        onAnalyze={parsed => openAnalysisCustom({
+          startingFen: parsed.startingFen,
+          initialMoves: parsed.moves.map(m => ({ uci: m.uci, san: m.san, fenAfter: m.fenAfter, from: m.uci.slice(0, 2), to: m.uci.slice(2, 4) })),
+          whiteLabel: parsed.white,
+          blackLabel: parsed.black,
+        })}
+        onPlayFromFen={fen => openSetup(fen)}
+      />
+    </Suspense>}
+    {tool === 'library' && <Suspense fallback={<p role="status">Loading saved games…</p>}>
+      <SavedGamesPage
+        composition={composition}
+        activeGameId={session.gameId}
+        onClose={() => setTool(null)}
+        onOpenGame={openSavedLocalGame}
+        onReviewReplay={replay => openReplayView(replay, 'review')}
+        onMakeVideo={replay => openReplayView(replay, 'video')}
+        onAnalyzeGame={(game, labels) => openAnalysisCustom({
+          startingFen: game.rules.startingFen,
+          initialMoves: game.rules.moves.map(m => ({ uci: `${m.from}${m.to}${m.promotion ?? ''}`, san: m.san, fenAfter: m.fenAfter, from: m.from, to: m.to })),
+          whiteLabel: labels.white,
+          blackLabel: labels.black,
+        })}
+      />
+    </Suspense>}
+    {tool === 'puzzles' && <Suspense fallback={<p role="status">Loading puzzles…</p>}>
+      <PuzzlesPage onClose={() => setTool(null)} onAnalyzeFen={fen => openAnalysisCustom({ startingFen: fen })} />
+    </Suspense>}
+    {tool === 'gauntlet' && <Suspense fallback={<p role="status">Loading match series…</p>}>
+      <GauntletPage
+        connectionStore={composition.connectionStore}
+        namespace={composition.namespace}
+        onClose={() => setTool(null)}
+        onReview={replay => openReplayView(replay, 'review')}
+        onMakeVideo={replay => openReplayView(replay, 'video')}
+      />
+    </Suspense>}
+    {tool && !['analysis', 'pgn', 'library', 'puzzles', 'gauntlet'].includes(tool) && <section className={tool === 'settings' ? 'focus-page settings-page' : 'focus-page'} aria-label={tool === 'agents' ? 'Your agents' : 'Match tools'}>
+      <div className="panel-heading"><h2>{tool === 'move' ? 'Move' : tool === 'agents' ? 'Your agents' : tool === 'archive' ? 'Model Mind & Archive' : tool.charAt(0).toUpperCase() + tool.slice(1)}</h2><IconButton icon="close" label="Close" onClick={() => tool === 'settings' ? flyBoard(() => setTool(null)) : setTool(null)} /></div>
       {tool === 'settings' && <>
         <SettingsPage theme={theme} appearance={appearance} sound={sound} onTheme={setTheme} onAppearance={setAppearance} onSound={enabled => { setSound(enabled); setSoundEnabled(enabled); }}
-          game={{ onPosition: () => openTool('position'), ...(hostedGame === null ? { onArchive: () => openTool('archive') } : {}), onDownload: downloadArchive }} />
+          game={{ onPosition: () => openTool('position'), ...(hostedGame === null ? { onArchive: () => openTool('archive') } : {}), onDownload: downloadArchive, onDownloadPgn: downloadPgn }} />
         <div className="settings-links"><a href="/#questions">Help</a><a href={PROJECT_URL} target="_blank" rel="noopener noreferrer">Project</a></div>
       </>}
       {tool === 'move' && <form className="coordinate-form" onSubmit={submitCoordinate}><label className="sr-label" htmlFor="coordinate-move">Enter a move by coordinates</label><input id="coordinate-move" aria-label="Enter a move by coordinates" value={coordinate} onChange={event => { setCoordinate(event.target.value); setCoordinateError(''); }} placeholder="e2e4" autoComplete="off" autoCapitalize="none" spellCheck={false} enterKeyHint="go" /><button className="button primary" type="submit" aria-label="Play move" disabled={disabled}>Play</button>{coordinateError && <p role="alert">{coordinateError}</p>}</form>}
-      {tool === 'position' && <><p className="fen-value">{history.position.fen}</p><IconButton icon="board" label="New game from here" onClick={() => openSetup(history.position.fen)} /></>}
-      {tool === 'archive' && <pre className="archive-page">{archiveText || 'No conversation yet.'}</pre>}
+      {tool === 'position' && <><p className="fen-value">{history.position.fen}</p><div className="button-row"><IconButton icon="board" label="New game from here" onClick={() => openSetup(history.position.fen)} /><button className="button quiet" type="button" onClick={() => openAnalysisCustom({ startingFen: history.position.fen })}>Analyze</button><button className="button quiet" type="button" onClick={copyPgn}>Copy PGN</button></div></>}
+      {tool === 'archive' && <ModelMindPanel journal={generationJournal} moves={snapshot.checkpoint.rules.moves} rawText={archiveText} />}
       {tool === 'agents' && <div className="connection-form">
         <p>{agentCatalog.length} connected model{agentCatalog.length === 1 ? '' : 's'}.</p>
         {agentCatalog.map(entry => <div key={entry.id} className="button-row">
@@ -1481,7 +1646,10 @@ export function App({ composition, initialSession, initialSnapshot, onOpenAccoun
       </section>
       <aside className="moves-sidebar" id="moves-panel" ref={movesPanel} tabIndex={-1} aria-labelledby="moves-title">
         {finalResult && <GameResultCard result={finalResult} onNewGame={() => openSetup()} onMakeVideo={() => makeRecap('video')} onReview={() => makeRecap('review')}
-          {...(agentReportOffer ? { onReport: reportAgentResult, reported: agentReport?.sent === true && agentReport.gameId === agentReportOffer.clientGameId } : {})} />}
+          {...(agentReportOffer ? { onReport: reportAgentResult, reported: agentReport?.sent === true && agentReport.gameId === agentReportOffer.clientGameId } : {})}>
+          <button className="button quiet" type="button" onClick={() => openTool('analysis')}>Analyze</button>
+          <button className="button quiet" type="button" onClick={copyPgn}>Copy PGN</button>
+        </GameResultCard>}
         {recapError && <p role="alert">{recapError}</p>}
         <div className="moves-heading">{hostedGame
           ? <div className="sidebar-tabs" role="tablist" aria-label="Sidebar">

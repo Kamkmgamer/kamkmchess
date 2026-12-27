@@ -42,7 +42,8 @@ const BPM = 128;
 export const RECAP_BEATS = { intro: 8, jump: 3, breath: 2, key: 6, inaccuracy: 4, plain: 2, quick: 1, ending: 14, endCard: 8 } as const;
 
 const INTEREST: Record<MoveGrade, number> = {
-  great: 8, best: 1, good: 0, forced: 0, 'slight-inaccuracy': 2, inaccuracy: 3, mistake: 6, blunder: 9, unreviewed: 0,
+  brilliant: 11, great: 8, tricky: 6, best: 1, excellent: 0, good: 0, book: 0, forced: 0,
+  inaccuracy: 3, mistake: 6, miss: 8, blunder: 9, unreviewed: 0,
 };
 
 export function isKeyMove(move: Pick<ReviewedMove, 'grade' | 'san'>): boolean {

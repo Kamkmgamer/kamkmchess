@@ -49,6 +49,8 @@ export interface OpenGameStoreOptions {
 export interface GameStore {
   commitCheckpoint(input: CheckpointCommitInputV1): Promise<CheckpointCommitResultV1>;
   readGame(gameId: string): Promise<StoredGameV1 | null>;
+  listGames?(): Promise<readonly GameCheckpointV1[]>;
+  deleteGame?(gameId: string): Promise<void>;
   readOutboxOperation(operationId: string): Promise<StoredOutboxRecordV1 | null>;
   markOutboxSynced(operationId: string, syncedRevision: number): Promise<StoredOutboxRecordV1>;
   markOutboxFailed(
@@ -842,6 +844,46 @@ class IndexedDbGameStore implements GameStore {
     }
     this.recordSuccessfulSave(checkpoint.gameId);
     return { checkpoint, events: prepared.events, chunks: prepared.chunks };
+  }
+
+  async listGames(): Promise<readonly GameCheckpointV1[]> {
+    this.ensureOpen();
+    const transaction = safeTransaction(this.database, 'readonly');
+    const completed = transactionCompletion(transaction);
+    const request = transaction.objectStore('checkpoints').getAll();
+    let raw: unknown[] = [];
+    let requestFailure: GameStorageError | null = null;
+    await new Promise<void>((resolve) => {
+      request.onsuccess = () => { raw = request.result; resolve(); };
+      request.onerror = () => {
+        requestFailure = classifyStorageFailure(request.error);
+        abortTransaction(transaction);
+        resolve();
+      };
+    });
+    try { await completed; } catch (error) { throw requestFailure ?? classifyStorageFailure(error); }
+    if (requestFailure) throw requestFailure;
+    const valid: GameCheckpointV1[] = [];
+    for (const item of raw) {
+      try { valid.push(readGameCheckpoint(item)); }
+      catch { /* Skip corrupted or foreign records without breaking the library list. */ }
+    }
+    return valid.sort((a, b) => (b.clocks.lastReconciledAtMs || 0) - (a.clocks.lastReconciledAtMs || 0));
+  }
+
+  async deleteGame(gameId: string): Promise<void> {
+    this.ensureOpen();
+    const transaction = safeTransaction(this.database, 'readwrite');
+    const completed = transactionCompletion(transaction);
+    transaction.objectStore('checkpoints').delete(gameId);
+    for (const storeName of ['events', 'chunks', 'outbox'] as const) {
+      const store = transaction.objectStore(storeName);
+      const keysReq = store.index('byGame').getAllKeys(gameId);
+      keysReq.onsuccess = () => {
+        for (const key of keysReq.result) store.delete(key);
+      };
+    }
+    try { await completed; } catch (error) { throw classifyStorageFailure(error); }
   }
 
   async requestPersistentStorage(storageManager = storageManagerFromBrowser()): Promise<PersistencePermissionV1> {

@@ -20,7 +20,7 @@ test('the online workspace is reachable and keeps the offline game intact', asyn
   await page.getByRole('button', { name: 'Play online' }).click();
   await expect(page.getByRole('region', { name: 'Online play' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'New play' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Games' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Games', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Profile and history' })).toBeVisible();
   // The queue is closed, so the entry actions are unavailable.
   await page.getByRole('button', { name: 'New play' }).click();

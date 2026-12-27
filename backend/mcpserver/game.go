@@ -62,11 +62,17 @@ type Querier interface {
 }
 
 // PostgresActiveGames counts the active matches with a remote agent seat.
+// Unstarted matches that never received a move and have been idle for over an
+// hour carry no running clock and are excluded so abandoned invitations cannot
+// permanently fill the active-game limit.
 func PostgresActiveGames(db Querier) ActiveGames {
 	return func(ctx context.Context) (int, error) {
 		var count int
-		err := db.QueryRow(ctx, `SELECT count(DISTINCT m.match_id) FROM online_seats s JOIN online_matches m ON m.match_id = s.match_id
-			WHERE m.status = 'active' AND s.owner_kind = 'guest' AND s.owner_id LIKE 'mcp-agent:%'`).Scan(&count)
+		err := db.QueryRow(ctx, `SELECT count(DISTINCT m.match_id) FROM online_seats s
+			JOIN online_matches m ON m.match_id = s.match_id
+			JOIN online_clocks c ON c.match_id = m.match_id
+			WHERE m.status = 'active' AND s.owner_kind = 'guest' AND s.owner_id LIKE 'mcp-agent:%'
+			  AND (c.white_moved OR c.black_moved OR c.active_seat IS NOT NULL OR c.reply_seat IS NOT NULL OR m.updated_at > clock_timestamp() - interval '1 hour')`).Scan(&count)
 		return count, err
 	}
 }
@@ -86,11 +92,11 @@ type Options struct {
 	// TrustProxy reads the client address from the last X-Forwarded-For
 	// entry, the one the hosting proxy appended.
 	TrustProxy bool
-	// MaxSessions bounds the connected agents. Zero means 500.
+	// MaxSessions bounds the connected agents. Zero means 5000.
 	MaxSessions int
-	// MaxActiveGames bounds the unfinished agent games. Zero means 50.
+	// MaxActiveGames bounds the unfinished agent games. Zero means 2000.
 	MaxActiveGames int
-	// StartsPerHour bounds the games one address may start. Zero means 20.
+	// StartsPerHour bounds the games one address may start. Zero means 60.
 	StartsPerHour int
 	// MoveWait bounds how long make_move waits for the reply. Zero means
 	// 25 seconds, which stays under common proxy timeouts.
@@ -108,6 +114,49 @@ type Server struct {
 	interactionPosts *ratelimit.Limiter
 	premoves         *premoveRegistry
 	spectators       *spectatorStore
+	reviewOnly       bool
+	reviewCreates    *ratelimit.Limiter
+	reviews          *reviewStore
+}
+
+// ReviewServerOptions configures a standalone review-only MCP endpoint
+// that needs no Postgres database or server engine.
+type ReviewServerOptions struct {
+	PageOrigin     string
+	AllowedOrigins []string
+	TrustProxy     bool
+	MaxSessions    int
+	ReviewsPerHour int
+	Now            func() time.Time
+}
+
+// NewReviewOnly returns an MCP endpoint serving only collaborative game review
+// tools and the /v1/mcp/reviews browser API.
+func NewReviewOnly(options ReviewServerOptions) *Server {
+	if options.MaxSessions <= 0 {
+		options.MaxSessions = 500
+	}
+	if options.ReviewsPerHour <= 0 {
+		options.ReviewsPerHour = 60
+	}
+	if options.Now == nil {
+		options.Now = time.Now
+	}
+	return &Server{
+		options: Options{
+			PageOrigin:     options.PageOrigin,
+			AllowedOrigins: options.AllowedOrigins,
+			TrustProxy:     options.TrustProxy,
+			MaxSessions:    options.MaxSessions,
+			MoveWait:       25 * time.Second,
+			Poll:           250 * time.Millisecond,
+			Now:            options.Now,
+		},
+		reviewOnly:    true,
+		sessions:      newSessionStore(options.MaxSessions, 2*time.Hour, options.Now),
+		reviewCreates: ratelimit.New(options.ReviewsPerHour, time.Hour, options.Now),
+		reviews:       newReviewStore(maxReviewSessions, reviewIdleTTL, options.Now),
+	}
 }
 
 // New returns the endpoint. Every dependency is required.
@@ -116,13 +165,13 @@ func New(options Options) (*Server, error) {
 		return nil, errors.New("mcpserver: incomplete options")
 	}
 	if options.MaxSessions <= 0 {
-		options.MaxSessions = 500
+		options.MaxSessions = 5000
 	}
 	if options.MaxActiveGames <= 0 {
-		options.MaxActiveGames = 50
+		options.MaxActiveGames = 2000
 	}
 	if options.StartsPerHour <= 0 {
-		options.StartsPerHour = 20
+		options.StartsPerHour = 60
 	}
 	if options.MoveWait <= 0 {
 		options.MoveWait = 25 * time.Second
@@ -140,6 +189,8 @@ func New(options Options) (*Server, error) {
 		interactionPosts: ratelimit.New(30, time.Minute, options.Now),
 		premoves:         newPremoveRegistry(),
 		spectators:       newSpectatorStore(options.Now),
+		reviewCreates:    ratelimit.New(max(30, options.StartsPerHour), time.Hour, options.Now),
+		reviews:          newReviewStore(maxReviewSessions, reviewIdleTTL, options.Now),
 	}, nil
 }
 
@@ -153,8 +204,8 @@ const credentialOrigin = "mcp"
 const credentialTTL = 26 * time.Hour
 
 // Instructions is what the server tells a client at initialize.
-const Instructions = "Play chess through MCP only. Call get_rules first. Start with start_game or join an invitation with join_seat. " +
-	"Share watch_url immediately; keep resume tokens private. Choose moves yourself without engines or analysis tools."
+const Instructions = "Play chess or coach live game reviews through MCP. For gameplay, call get_rules first and start with start_game or join_seat. " +
+	"For live game review coaching, call join_review with the player's review_token, guide them with focus_move (arrows/highlights/comments) and comment_review, and listen with wait_for_player."
 
 var rules = map[string]any{
 	"summary":      "Standard chess against Stockfish, a human or another agent on the kamkm chess server. Use MCP for every move and share watch_url with your human.",
@@ -195,6 +246,7 @@ func toolList() []map[string]any {
 				}},
 				"defer_join":        map[string]any{"type": "boolean", "description": "Create invitations without marking the creator ready. Used by the human's setup page."},
 				"engine_think_ms":   map[string]any{"type": "integer", "minimum": 100, "maximum": 10000, "default": 1000, "description": "Stockfish thinking time per move. Higher is stronger."},
+				"engine_elo":        map[string]any{"type": "integer", "minimum": 800, "maximum": 3190, "description": "Optional Stockfish strength target (800–3190). Omit for full strength."},
 				"minutes":           map[string]any{"type": "integer", "minimum": 1, "maximum": 180, "default": 180},
 				"increment_seconds": map[string]any{"type": "integer", "minimum": 0, "maximum": 600, "default": 60},
 				"invite_code":       map[string]any{"type": "string", "description": "Only for the official runner: an operator-issued code that puts the game on the verified board."},
@@ -220,6 +272,13 @@ func toolList() []map[string]any {
 	}
 }
 
+func (s *Server) tools() []map[string]any {
+	if s.reviewOnly {
+		return reviewToolList()
+	}
+	return append(toolList(), reviewToolList()...)
+}
+
 func (s *Server) call(ctx context.Context, sess *session, address, name string, args map[string]any) (any, error) {
 	if args == nil {
 		args = map[string]any{}
@@ -227,6 +286,23 @@ func (s *Server) call(ctx context.Context, sess *session, address, name string, 
 	// One call at a time per session keeps the game state simple.
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
+	switch name {
+	case "join_review":
+		return s.joinReview(ctx, sess, args)
+	case "get_review":
+		return s.getReview(ctx, sess, args)
+	case "focus_move":
+		return s.focusMove(ctx, sess, args)
+	case "comment_review":
+		return s.commentReview(ctx, sess, args)
+	case "wait_for_player":
+		return s.waitForPlayer(ctx, sess, args)
+	case "end_review":
+		return s.endReview(ctx, sess, args)
+	}
+	if s.reviewOnly {
+		return nil, errTool("this endpoint serves live game review tools only (join_review, get_review, focus_move, comment_review, wait_for_player, end_review)")
+	}
 	switch name {
 	case "get_rules":
 		return rules, nil
@@ -393,6 +469,10 @@ func (s *Server) startGame(ctx context.Context, sess *session, address string, a
 			return nil, err
 		}
 	} else {
+		engineElo := 0
+		if _, hasElo := args["engine_elo"]; hasElo {
+			engineElo = intArg(args, "engine_elo", 0, engine.MinElo, engine.MaxElo)
+		}
 		match, err = s.options.Engine.CreateMatch(ctx, serverengine.MatchRequest{
 			Actor:       agent.Participant,
 			Opponent:    agent,
@@ -400,6 +480,7 @@ func (s *Server) startGame(ctx context.Context, sess *session, address string, a
 			TimeControl: timeControl, StartingFEN: fen,
 			Import:      imported,
 			Think:       engine.ClampThink(think),
+			Elo:         engineElo,
 			OperationID: operationID,
 		})
 	}

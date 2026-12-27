@@ -6,6 +6,7 @@ import { useQuartzPortal } from '../lib/quartz/portal';
 import { OpeningPreview } from './OpeningPreview';
 import { Questions } from './Questions';
 import { AgentBoards } from './AgentBoards';
+import { LiveGames } from './LiveGames';
 import { AgentConnect } from './AgentConnect';
 import { HeroDither } from './HeroDither';
 import { resolveHeroDitherVariant } from './hero-dither';
@@ -135,6 +136,7 @@ export function App() {
             <OpeningPreview setup={defaultSetup} onOptions={() => openGameOptions('fen')} />
           </div>
 
+          <LiveGames />
           <AgentBoards />
           <AgentConnect />
           <Questions />

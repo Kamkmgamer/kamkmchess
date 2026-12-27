@@ -14,6 +14,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"math"
 	"regexp"
 	"strings"
 	"time"
@@ -25,9 +26,10 @@ import (
 
 // The names of the boards Read serves.
 const (
-	BoardVerified  = "verified"
-	BoardCommunity = "community"
-	BoardBrowser   = "browser"
+	BoardVerified   = "verified"
+	BoardCommunity  = "community"
+	BoardBrowser    = "browser"
+	BoardHeadToHead = "head2head"
 )
 
 // Opponent kinds recorded in online_agent_games.
@@ -213,6 +215,30 @@ func Level(thinkMs int) string {
 	}
 }
 
+// EstimateElo calculates a Bayesian-smoothed Elo performance estimate from a
+// model's score against the calibrated Stockfish band or model peer pool.
+func EstimateElo(level string, wins, draws, losses int) int {
+	total := wins + draws + losses
+	if total <= 0 {
+		return 0
+	}
+	base := 2500.0
+	switch level {
+	case "casual":
+		base = 2100.0
+	case "club":
+		base = 2500.0
+	case "strong":
+		base = 2900.0
+	case "agents", "vs-models":
+		base = 1600.0
+	}
+	// Laplace smoothing (+0.5 / +1.0) keeps 100% and 0% records finite and sensible.
+	p := (float64(wins) + 0.5*float64(draws) + 0.5) / (float64(total) + 1.0)
+	delta := 400.0 * math.Log10(p/(1.0-p))
+	return int(math.Round(base + delta))
+}
+
 // Row is one model at one level and one reasoning effort. An empty effort
 // holds games whose effort was never reported.
 type Row struct {
@@ -224,6 +250,8 @@ type Row struct {
 	Draws           int     `json:"draws"`
 	Losses          int     `json:"losses"`
 	Score           float64 `json:"score"`
+	EstimatedElo    int     `json:"estimatedElo,omitempty"`
+	RecentMatchID   string  `json:"recentMatchId,omitempty"`
 }
 
 // Board is one board.
@@ -237,7 +265,7 @@ type Board struct {
 // out: an abort is unscored. An unknown board name is the community board.
 func (s *Store) Read(ctx context.Context, board string) (Board, error) {
 	name := board
-	if name != BoardVerified && name != BoardBrowser {
+	if name != BoardVerified && name != BoardBrowser && name != BoardHeadToHead {
 		name = BoardCommunity
 	}
 	query, args := boardQuery(name)
@@ -249,10 +277,11 @@ func (s *Store) Read(ctx context.Context, board string) (Board, error) {
 	result := Board{Board: name, Rows: []Row{}, UpdatedAt: time.Now().UTC()}
 	for rows.Next() {
 		var row Row
-		if err = rows.Scan(&row.Model, &row.ReasoningEffort, &row.Level, &row.Games, &row.Wins, &row.Draws, &row.Losses); err != nil {
+		if err = rows.Scan(&row.Model, &row.ReasoningEffort, &row.Level, &row.Games, &row.Wins, &row.Draws, &row.Losses, &row.RecentMatchID); err != nil {
 			return Board{}, err
 		}
 		row.Score = (float64(row.Wins) + 0.5*float64(row.Draws)) / float64(row.Games)
+		row.EstimatedElo = EstimateElo(row.Level, row.Wins, row.Draws, row.Losses)
 		result.Rows = append(result.Rows, row)
 	}
 	return result, rows.Err()
@@ -273,7 +302,8 @@ func boardQuery(name string) (query string, args []any) {
 				count(*),
 				count(*) FILTER (WHERE result = 'win'),
 				count(*) FILTER (WHERE result = 'draw'),
-				count(*) FILTER (WHERE result = 'loss')
+				count(*) FILTER (WHERE result = 'loss'),
+				''::text
 			FROM agent_client_games
 			GROUP BY 1, 3
 			HAVING count(*) >= 2
@@ -283,6 +313,12 @@ func boardQuery(name string) (query string, args []any) {
 				count(*) FILTER (WHERE result = 'loss') ASC,
 				count(*) DESC, 1, 3
 			LIMIT 200`, nil
+	}
+	filter := "g.verified = $1"
+	args = []any{name == BoardVerified}
+	if name == BoardHeadToHead {
+		filter = "g.opponent_kind = 'agent'"
+		args = nil
 	}
 	return `SELECT g.model_name,
 			'' AS effort,
@@ -298,9 +334,10 @@ func boardQuery(name string) (query string, args []any) {
 			count(*),
 			count(*) FILTER (WHERE m.result->>'winner' = g.agent_seat),
 			count(*) FILTER (WHERE m.result->>'kind' = 'draw'),
-			count(*) FILTER (WHERE m.result->>'winner' IS NOT NULL AND m.result->>'winner' <> g.agent_seat)
+			count(*) FILTER (WHERE m.result->>'winner' IS NOT NULL AND m.result->>'winner' <> g.agent_seat),
+			(array_agg(g.match_id ORDER BY m.updated_at DESC, g.match_id DESC))[1]
 		FROM online_agent_games g JOIN online_matches m ON m.match_id = g.match_id
-		WHERE g.verified = $1
+		WHERE ` + filter + `
 			AND m.status = 'completed'
 			AND m.result->>'kind' <> 'abort'
 			AND NOT (g.opponent_kind = 'engine' AND m.result->>'winner' IS NOT NULL AND m.result->>'winner' <> g.agent_seat)
@@ -311,6 +348,5 @@ func boardQuery(name string) (query string, args []any) {
 			count(*) FILTER (WHERE m.result->>'kind' = 'draw') DESC,
 			count(*) FILTER (WHERE m.result->>'winner' IS NOT NULL AND m.result->>'winner' <> g.agent_seat) ASC,
 			count(*) DESC, 1
-		LIMIT 200`, []any{name == BoardVerified}
+		LIMIT 200`, args
 }
-

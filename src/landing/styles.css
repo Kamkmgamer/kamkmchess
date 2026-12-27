@@ -395,3 +395,41 @@ body { margin: 0; }
   .agent-steps li { grid-template-columns: auto minmax(0, 1fr); }
   .quartz .agent-copy { grid-column: 2; justify-self: start; }
 }
+
+.boards-filters { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.boards-filters input, .boards-filters select {
+  min-height: 36px;
+  padding: 6px var(--space-3); border-radius: var(--radius-frame);
+  border: 1px solid var(--line-hairline, color-mix(in srgb, var(--text-1) 14%, transparent));
+  background: var(--surface-page); color: var(--text-1); font: var(--type-label-sm);
+}
+.boards-filters input { flex: 1 1 180px; }
+.boards-table a { color: var(--text-1); text-decoration: underline; text-underline-offset: 2px; }
+
+.live-games-panel {
+  display: grid;
+  background: var(--surface-card);
+  border: 1px solid var(--line-hairline, color-mix(in srgb, var(--text-1) 10%, transparent));
+  border-radius: calc(var(--radius-frame) * 2);
+  overflow: hidden;
+}
+.live-game-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  color: var(--text-1);
+  text-decoration: none;
+  transition: background-color 120ms ease;
+}
+.live-game-row + .live-game-row {
+  border-top: 1px solid var(--line-hairline, color-mix(in srgb, var(--text-1) 10%, transparent));
+}
+.live-game-row:hover { background: var(--surface-selected, color-mix(in srgb, var(--text-1) 5%, transparent)); }
+.live-game-players { display: inline-flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; font: var(--type-body); }
+.live-game-vs { color: var(--text-2); font: var(--type-label-sm); }
+.live-game-meta { display: inline-flex; align-items: center; gap: var(--space-4); color: var(--text-2); font: var(--type-label-sm); font-variant-numeric: tabular-nums; }
+.live-game-action { color: var(--text-1); text-decoration: underline; text-underline-offset: 2px; }
+.live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--t3-accent, var(--text-1)); flex: 0 0 auto; }

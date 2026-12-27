@@ -135,8 +135,7 @@ export function friendInvitationRequest(input: FriendSetupInput): FriendSetupRes
  */
 export function friendInvitationPreview(invitation: FriendInvitation): string {
   const clock = `${Math.round(invitation.timeControl.startingTimeMs / 60_000)}+${Math.round(invitation.timeControl.incrementMs / 1000)}`;
-  const yourSeat = invitation.inviterSeat === 'white' ? 'black' : 'white';
-  const parts = [invitation.inviterLabel, invitation.inviterSeat, `Your color ${yourSeat}`, clock];
-  if (invitation.startingFen) parts.push(`Custom position: ${invitation.startingFen}`);
-  return parts.join(' · ');
+  const yourSeat = invitation.inviterSeat === 'white' ? 'Black' : 'White';
+  const text = `${invitation.inviterLabel} invites you to a ${clock} game. You play ${yourSeat}.`;
+  return invitation.startingFen ? `${text} Custom position: ${invitation.startingFen}` : text;
 }

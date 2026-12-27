@@ -4,7 +4,7 @@ import { Icon, IconButton } from '../ui/Icon';
 import type { IconName } from '../ui/Icon';
 import './left-game-rail.css';
 
-type RailTool = 'settings' | 'archive' | 'agents';
+type RailTool = 'settings' | 'archive' | 'agents' | 'library' | 'analysis' | 'pgn' | 'puzzles' | 'gauntlet';
 
 interface Props {
   readonly tool: RailTool | 'position' | 'move' | null;
@@ -50,6 +50,11 @@ function RailContent({ tool, recoveryOpen, importOpen = false, onlineOpen = fals
       <RailRow icon="board" label="Board" current={tool === null && !recoveryOpen && !onlineOpen && !importOpen} onClick={run(onBoard)} />
       {onImport && <RailRow icon="upload" label="Import game" current={importOpen} onClick={run(onImport)} />}
       {showConversation && <RailRow icon="bot" label="Model conversation" current={tool === 'archive'} onClick={run(() => onTool('archive'))} />}
+      <RailRow icon="library" label="Saved games" current={tool === 'library'} onClick={run(() => onTool('library'))} />
+      <RailRow icon="analysis" label="Analysis board" current={tool === 'analysis'} onClick={run(() => onTool('analysis'))} />
+      <RailRow icon="pgn" label="Import PGN" current={tool === 'pgn'} onClick={run(() => onTool('pgn'))} />
+      <RailRow icon="puzzle" label="Puzzles" current={tool === 'puzzles'} onClick={run(() => onTool('puzzles'))} />
+      <RailRow icon="series" label="Match series" current={tool === 'gauntlet'} onClick={run(() => onTool('gauntlet'))} />
       {onOnline && <RailRow icon="link" label="Play online" current={onlineOpen} onClick={run(onOnline)} />}
       {onHistory && <RailRow icon="moves" label="Game history" onClick={run(onHistory)} />}
       {onProfile && <RailRow icon="account" label="Public profile" onClick={run(onProfile)} />}

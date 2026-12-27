@@ -1,10 +1,43 @@
 package mcpserver
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
+
+type fakeRow struct{ value int }
+
+func (r fakeRow) Scan(dest ...any) error {
+	*(dest[0].(*int)) = r.value
+	return nil
+}
+
+type fakeQuerier struct {
+	sql   string
+	value int
+}
+
+func (q *fakeQuerier) QueryRow(_ context.Context, sql string, _ ...any) pgx.Row {
+	q.sql = sql
+	return fakeRow{value: q.value}
+}
+
+func TestPostgresActiveGamesExcludesStaleUnstartedMatches(t *testing.T) {
+	db := &fakeQuerier{value: 3}
+	got, err := PostgresActiveGames(db)(context.Background())
+	if err != nil || got != 3 {
+		t.Fatalf("PostgresActiveGames() = (%d, %v), want (3, nil)", got, err)
+	}
+	for _, fragment := range []string{"JOIN online_clocks", "white_moved", "black_moved", "active_seat IS NOT NULL", "reply_seat IS NOT NULL", "interval '1 hour'"} {
+		if !strings.Contains(db.sql, fragment) {
+			t.Fatalf("active-games query missing %q: %s", fragment, db.sql)
+		}
+	}
+}
 
 func TestMoveWaitClampsTheRequestedReplyWait(t *testing.T) {
 	const bound = 25 * time.Second

@@ -50,6 +50,15 @@ export function GameNavigation({ onOptions, onNavigate, onSettings, account, onA
         <a className="sidebar-row" href="/play?online=profile" onClick={onNavigate}>
           <Icon icon={List} size={24} /><span>Profile &amp; history</span>
         </a>
+        <a className="sidebar-row" href="/play?tool=pgn" onClick={onNavigate}>
+          <Icon icon={Book} size={20} /><span>Import PGN &amp; review</span>
+        </a>
+        <a className="sidebar-row" href="/play?tool=puzzles" onClick={onNavigate}>
+          <Icon icon={ChessKnight} size={20} /><span>Puzzles</span>
+        </a>
+        <a className="sidebar-row" href="/play?tool=gauntlet" onClick={onNavigate}>
+          <Icon icon={Bot} size={24} /><span>Match series</span>
+        </a>
         <a className="sidebar-row" href="#opening-preview" aria-current={section === '#opening-preview' ? 'location' : undefined} onClick={onNavigate}>
           <Icon icon={ChessKnight} size={20} /><span>Watch a game</span>
         </a>

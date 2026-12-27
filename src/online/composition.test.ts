@@ -411,6 +411,55 @@ describe('the online composition wires the product (B-2, B-5, B-7, B-12)', () =>
     composition.dispose();
   });
 
+  it('keeps the presence heartbeat on time while the workspace changes often', async () => {
+    // A timer seam with a clock: a callback fires once its delay has passed.
+    let now = 0;
+    let next = 0;
+    const due = new Map<number, { at: number; callback: () => void }>();
+    const timers = {
+      setTimer(callback: () => void, delayMs: number) {
+        const handle = next;
+        next += 1;
+        due.set(handle, { at: now + delayMs, callback });
+        return handle;
+      },
+      clearTimer(handle: unknown) {
+        due.delete(handle as number);
+      },
+    };
+    async function advance(ms: number): Promise<void> {
+      const end = now + ms;
+      for (;;) {
+        const ready = [...due.entries()].filter(([, timer]) => timer.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+        if (!ready) break;
+        due.delete(ready[0]);
+        now = ready[1].at;
+        ready[1].callback();
+        await settle();
+      }
+      now = end;
+    }
+    const { composition, wires } = createComposition({ timers });
+    await composition.enterQueue({ control: { kind: 'human' }, timeControl });
+    // The cutoff, read against the wall clock, commits the engine fallback.
+    for (const [handle, timer] of [...due.entries()]) {
+      due.delete(handle);
+      timer.callback();
+    }
+    await settle();
+    expect(composition.workspace.games.map(game => game.matchId)).toContain('match-00000001');
+    const presence = () => wires.filter(wire => wire.method === 'POST' && wire.path.endsWith('/match-00000001/presence')).length;
+    const before = presence();
+    // A live game changes the workspace more often than the heartbeat interval.
+    for (let step = 0; step < 15; step += 1) {
+      composition.workspace.focus(step % 2 === 0 ? null : 'match-00000001');
+      await advance(2_000);
+    }
+    // 30 seconds of play: the lease of the seat is renewed about every 5 seconds.
+    expect(presence() - before).toBeGreaterThanOrEqual(5);
+    composition.dispose();
+  });
+
   it('polls the waiting entry and feeds the answer into the controller', async () => {
     const clock = manualTimers();
     const { composition, wires } = createComposition({ timers: clock.timers });

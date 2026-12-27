@@ -29,7 +29,7 @@ func TestLoadKeepsTheServerEngineAndMCPClosedAndDependent(t *testing.T) {
 		t.Fatal("the server engine loaded without an engine path")
 	}
 	values["ONLINE_SERVER_ENGINE_PATH"] = "/usr/games/stockfish"
-	if cfg, err = load(); err != nil || !cfg.Online.MCPEnabled || cfg.Online.MCPMaxActiveGames != DefaultMCPMaxActiveGames {
+	if cfg, err = load(); err != nil || !cfg.Online.MCPEnabled || cfg.Online.MCPMaxSessions != DefaultMCPMaxSessions || cfg.Online.MCPMaxActiveGames != DefaultMCPMaxActiveGames {
 		t.Fatalf("the full configuration = %+v, %v", cfg.Online, err)
 	}
 }

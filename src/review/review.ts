@@ -3,13 +3,15 @@ import type { BrowserEngineId } from '../engines/browser.js';
 import type { ReviewLine } from '../engines/review-score.js';
 import { applyCoordinateMove, legalMoves, parsePosition } from '../rules/index.js';
 import type { Position } from '../rules/index.js';
+import { detectOpening } from '../openings/index.js';
 import { assessMove, expectedScore, GRADE_LABELS } from './grades.js';
 import type { MoveAssessment } from './grades.js';
+import { analyzeMoveTactics } from './tactics.js';
 import { coordinateText } from './replay.js';
 import type { GameReplay, ReplayMove } from './replay.js';
 import { loadReview, saveReview } from './store.js';
 
-const REVIEW_VERSION = 2;
+const REVIEW_VERSION = 4;
 const NODES = 100_000;
 export interface ReviewedMove extends ReplayMove, MoveAssessment { readonly ply: number; readonly bestLine?: readonly string[]; readonly playedLine?: readonly string[] }
 export interface GameReview { readonly replay: GameReplay; readonly engineId: BrowserEngineId; readonly moves: readonly ReviewedMove[] }
@@ -35,6 +37,8 @@ export async function reviewGame(replay: GameReplay, signal: AbortSignal, onProg
   through = replay.moves.length): Promise<GameReview> {
   aborted(signal);
   const total = Math.max(0, Math.min(replay.moves.length, Math.trunc(through)));
+  const opening = detectOpening(replay.moves, replay.startingFen);
+  const bookPlies = opening?.ply ?? 0;
   const preferred: BrowserEngineId = !fast && await isEngineDownloaded('stockfish-full') ? 'stockfish-full' : 'stockfish-lite';
   const nodes = fast ? 20_000 : NODES;
   for (const engineId of preferred === 'stockfish-full' ? ['stockfish-full', 'stockfish-lite'] as const : ['stockfish-lite'] as const) {
@@ -90,9 +94,19 @@ export async function reviewGame(replay: GameReplay, signal: AbortSignal, onProg
         }
         const bestCoordinate = legal.find(candidate => coordinateText(candidate) === best.pv[0]);
         const bestSan = bestCoordinate ? applyCoordinateMove(position, bestCoordinate).san : '';
-        const confirmed = best.pv[0] === search.bestMove && legalPv(position, best) && legalPv(position, played) && (!second || legalPv(position, second));
-        let assessment = assessMove({ best, played, second, uci: move.uci, bestSan, legalCount: legal.length, confirmed });
-        if (assessment.grade === 'great' && initialBest !== best.pv[0]) assessment = { ...assessment, grade: 'best', explanation: "Stockfish's first choice." };
+        const topChoiceAligned = best.pv[0] === search.bestMove || (second !== undefined && second.pv[0] === search.bestMove)
+          || (played.score.kind === 'mate' && played.score.value < 0 && best.score.kind !== 'mate');
+        const confirmed = topChoiceAligned && legalPv(position, best) && legalPv(position, played) && (!second || legalPv(position, second));
+        const tactics = analyzeMoveTactics(move.fenBefore, move.uci, best.pv[0] ?? move.uci);
+        const opponentPrevGrade = index > 0 ? reviewed[index - 1]?.grade ?? null : null;
+        const isBookMove = index < bookPlies;
+        let assessment = assessMove({
+          best, played, second, uci: move.uci, bestSan, legalCount: legal.length, confirmed,
+          isBookMove, openingName: opening?.name ?? null, tactics, opponentPrevGrade,
+        });
+        if (assessment.grade === 'great' && initialBest !== best.pv[0]) {
+          assessment = { ...assessment, grade: 'best', explanation: "Stockfish's top choice in this position." };
+        }
         reviewed.push({ ...move, ...assessment, ply: index + 1, bestLine: best.pv, playedLine: played.pv });
         aborted(signal);
         await saveReview(key, reviewed);

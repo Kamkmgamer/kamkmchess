@@ -96,7 +96,7 @@ func TestMCPAgentPlaysTheServerEngine(t *testing.T) {
 	for _, tool := range listed["result"].(map[string]any)["tools"].([]any) {
 		names = append(names, tool.(map[string]any)["name"].(string))
 	}
-	if strings.Join(names, ",") != "join_seat,get_rules,start_game,resume_game,get_board,make_move,wait_for_turn,resign" {
+	if strings.Join(names, ",") != "join_seat,get_rules,start_game,resume_game,get_board,make_move,wait_for_turn,resign,join_review,get_review,focus_move,comment_review,wait_for_player,end_review" {
 		t.Fatalf("tools = %v", names)
 	}
 	if _, errText := c.tool("make_move", map[string]any{"move": "e2e4"}); !strings.Contains(errText, "start_game") {
@@ -119,6 +119,10 @@ func TestMCPAgentPlaysTheServerEngine(t *testing.T) {
 	after := played["board"].(map[string]any)
 	if played["result"] != "accepted" || after["status"] != "your-turn" || after["moveCount"] != float64(2) {
 		t.Fatalf("make_move = %v", played)
+	}
+	live, err := agentboards.New(f.pool).ListLiveGames(context.Background(), 10)
+	if err != nil || len(live) != 1 || live[0].MatchID != board["gameId"] || live[0].MoveCount != 2 || live[0].White != board["agentName"] {
+		t.Fatalf("live games = %+v, %v", live, err)
 	}
 	canonical, err := f.service.GetMatch(context.Background(), board["gameId"].(string))
 	if err != nil {
@@ -261,6 +265,7 @@ func TestMCPGamesFeedTheBoards(t *testing.T) {
 	if _, errText = c.tool("resign", nil); errText != "" {
 		t.Fatal(errText)
 	}
+	var lastVerified, lastCommunity string
 	// Play two verified agent-vs-agent games at different reasoning efforts;
 	// after the first game the model is still excluded (< 2 counted games), and
 	// after the second both efforts combine into one row without the engine loss.
@@ -269,6 +274,7 @@ func TestMCPGamesFeedTheBoards(t *testing.T) {
 		if errText != "" || verified["board"] != "verified" {
 			t.Fatalf("invited agent game %d = %v, %q", i, verified, errText)
 		}
+		lastVerified = verified["gameId"].(string)
 		opp := &mcpClient{t: t, url: c.url}
 		opp.rpc("initialize", map[string]any{})
 		if _, errText = opp.tool("join_seat", map[string]any{"resume_token": verified["opponent_resume_token"], "model_name": "Sparring Partner"}); errText != "" {
@@ -295,7 +301,7 @@ func TestMCPGamesFeedTheBoards(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(verifiedBoard.Rows) != 1 || verifiedBoard.Rows[0] != (agentboards.Row{Model: "Verified Model", ReasoningEffort: "", Level: "agents", Games: 2, Wins: 2, Score: 1}) {
+	if len(verifiedBoard.Rows) != 1 || verifiedBoard.Rows[0] != (agentboards.Row{Model: "Verified Model", ReasoningEffort: "", Level: "agents", Games: 2, Wins: 2, Score: 1, EstimatedElo: agentboards.EstimateElo("agents", 2, 0, 0), RecentMatchID: lastVerified}) {
 		t.Fatalf("verified board = %+v", verifiedBoard.Rows)
 	}
 	// Community Stockfish losses are also not counted.
@@ -315,6 +321,7 @@ func TestMCPGamesFeedTheBoards(t *testing.T) {
 		if errText != "" || shared["board"] != "community" {
 			t.Fatalf("shared agent game = %v, %q", shared, errText)
 		}
+		lastCommunity = shared["gameId"].(string)
 		black := &mcpClient{t: t, url: c.url}
 		black.rpc("initialize", map[string]any{})
 		if _, errText = black.tool("join_seat", map[string]any{"resume_token": shared["opponent_resume_token"], "model_name": "Beta Agent", "reasoning_effort": effort}); errText != "" {
@@ -329,8 +336,12 @@ func TestMCPGamesFeedTheBoards(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Beta Agent (2W), Alpha Agent (2L), and Sparring Partner (2L from joining verified games without invite).
-	if len(communityBoard.Rows) != 3 || communityBoard.Rows[0] != (agentboards.Row{Model: "Beta Agent", ReasoningEffort: "", Level: "agents", Games: 2, Wins: 2, Score: 1}) {
+	if len(communityBoard.Rows) != 3 || communityBoard.Rows[0] != (agentboards.Row{Model: "Beta Agent", ReasoningEffort: "", Level: "agents", Games: 2, Wins: 2, Score: 1, EstimatedElo: agentboards.EstimateElo("agents", 2, 0, 0), RecentMatchID: lastCommunity}) {
 		t.Fatalf("community board after agent-vs-agent = %+v", communityBoard.Rows)
+	}
+	headToHead, err := store.Read(ctx, agentboards.BoardHeadToHead)
+	if err != nil || len(headToHead.Rows) != 4 || headToHead.Rows[0].Model != "Beta Agent" || headToHead.Rows[0].RecentMatchID != lastCommunity {
+		t.Fatalf("agent-only board = %+v, %v", headToHead.Rows, err)
 	}
 	// Browser results combine efforts and require at least two games, keyed by client game id once.
 	report1 := agentboards.Report{ClientGameID: "local-game-1", ModelName: "GPT-5 mini", ReasoningEffort: "medium", EngineThinkMs: 1000, Result: "win", MoveCount: 40}
@@ -348,7 +359,7 @@ func TestMCPGamesFeedTheBoards(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(browserBoard.Rows) != 1 || browserBoard.Rows[0] != (agentboards.Row{Model: "GPT-5 mini", ReasoningEffort: "", Level: "club", Games: 2, Wins: 2, Score: 1}) {
+	if len(browserBoard.Rows) != 1 || browserBoard.Rows[0] != (agentboards.Row{Model: "GPT-5 mini", ReasoningEffort: "", Level: "club", Games: 2, Wins: 2, Score: 1, EstimatedElo: agentboards.EstimateElo("club", 2, 0, 0)}) {
 		t.Fatalf("browser board = %+v", browserBoard.Rows)
 	}
 	if err := store.RecordClient(ctx, agentboards.Report{ClientGameID: "local-game-3", ModelName: "x", EngineThinkMs: 99, Result: "win", MoveCount: 1}); !errors.Is(err, agentboards.ErrInvalidReport) {

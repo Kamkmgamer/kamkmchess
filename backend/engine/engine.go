@@ -19,13 +19,42 @@ import (
 	"time"
 )
 
-// Think time bounds. The server never searches longer than MaxThink, so one
-// opponent cannot hold a process for long.
+// Think time and Elo bounds. The server never searches longer than MaxThink,
+// so one opponent cannot hold a process for long.
 const (
 	MinThink     = 100 * time.Millisecond
 	MaxThink     = 10 * time.Second
 	DefaultThink = time.Second
+	MinElo       = 800
+	MaxElo       = 3190
 )
+
+// ClampElo keeps a requested Elo inside Stockfish's calibrated bounds. Zero
+// or negative means full Stockfish strength.
+func ClampElo(elo int) int {
+	if elo <= 0 {
+		return 0
+	}
+	return min(MaxElo, max(MinElo, elo))
+}
+
+// StrengthCommands returns UCI option commands that configure Stockfish for an
+// optional target Elo. Zero restores full strength.
+func StrengthCommands(elo int) []string {
+	clamped := ClampElo(elo)
+	if clamped == 0 {
+		return []string{"setoption name UCI_LimitStrength value false", "setoption name Skill Level value 20"}
+	}
+	if clamped >= 1320 {
+		return []string{
+			"setoption name Skill Level value 20",
+			"setoption name UCI_LimitStrength value true",
+			fmt.Sprintf("setoption name UCI_Elo value %d", clamped),
+		}
+	}
+	skill := max(0, min(8, (clamped-MinElo)*8/(1320-MinElo)))
+	return []string{"setoption name UCI_LimitStrength value false", fmt.Sprintf("setoption name Skill Level value %d", skill)}
+}
 
 // ErrUnavailable reports that the engine could not answer.
 var ErrUnavailable = errors.New("engine: unavailable")
@@ -87,9 +116,15 @@ func ClampThink(think time.Duration) time.Duration {
 
 var uciMove = regexp.MustCompile(`^[a-h][1-8][a-h][1-8][qrbn]?$`)
 
-// BestMove searches one position and returns the engine's move in
-// coordinate form.
+// BestMove searches one position at full strength and returns the engine's
+// move in coordinate form.
 func (p *Pool) BestMove(ctx context.Context, fen string, think time.Duration) (string, error) {
+	return p.BestMoveWithElo(ctx, fen, think, 0)
+}
+
+// BestMoveWithElo searches one position with an optional Elo limit (0 = full
+// strength) and returns the engine's move in coordinate form.
+func (p *Pool) BestMoveWithElo(ctx context.Context, fen string, think time.Duration, elo int) (string, error) {
 	if strings.ContainsAny(fen, "\r\n") || len(fen) > 128 {
 		return "", fmt.Errorf("%w: invalid position", ErrUnavailable)
 	}
@@ -99,12 +134,12 @@ func (p *Pool) BestMove(ctx context.Context, fen string, think time.Duration) (s
 	case <-ctx.Done():
 		return "", ctx.Err()
 	}
-	move, err := p.search(ctx, &slot, fen, ClampThink(think))
+	move, err := p.search(ctx, &slot, fen, ClampThink(think), ClampElo(elo))
 	p.slots <- slot
 	return move, err
 }
 
-func (p *Pool) search(ctx context.Context, slot **process, fen string, think time.Duration) (string, error) {
+func (p *Pool) search(ctx context.Context, slot **process, fen string, think time.Duration, elo int) (string, error) {
 	if *slot == nil {
 		started, err := p.start(ctx)
 		if err != nil {
@@ -113,7 +148,7 @@ func (p *Pool) search(ctx context.Context, slot **process, fen string, think tim
 		*slot = started
 	}
 	proc := *slot
-	move, err := proc.bestMove(ctx, fen, think)
+	move, err := proc.bestMove(ctx, fen, think, elo)
 	if err != nil {
 		proc.kill()
 		*slot = nil
@@ -209,9 +244,10 @@ func (proc *process) await(ctx context.Context, prefix string) (string, error) {
 	}
 }
 
-func (proc *process) bestMove(ctx context.Context, fen string, think time.Duration) (string, error) {
+func (proc *process) bestMove(ctx context.Context, fen string, think time.Duration, elo int) (string, error) {
 	// The new game resets the hash, so one game never learns from another.
-	if err := proc.send("ucinewgame", "position fen "+fen, fmt.Sprintf("go movetime %d", think.Milliseconds())); err != nil {
+	commands := append(StrengthCommands(elo), "ucinewgame", "position fen "+fen, fmt.Sprintf("go movetime %d", think.Milliseconds()))
+	if err := proc.send(commands...); err != nil {
 		return "", err
 	}
 	searchCtx, cancel := context.WithTimeout(ctx, think+5*time.Second)

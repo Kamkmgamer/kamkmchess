@@ -2,8 +2,8 @@ import { AudioBufferSource, BufferTarget, CanvasSource, canEncodeAudio, canEncod
 import type { AudioCodec, VideoCodec } from 'mediabunny';
 import { renderMusic, scheduleMusic } from '../recap/music.js';
 import type { RecapTimeline } from '../recap/timeline.js';
-import { recapCredits, renderFrame, VIDEO_FPS, VIDEO_HEIGHT, VIDEO_WIDTH } from './render.js';
-import type { RenderAssets } from './render.js';
+import { RECAP_ASPECTS, recapCredits, renderFrame, VIDEO_FPS } from './render.js';
+import type { RecapAspect, RenderAssets, RenderFrameOptions } from './render.js';
 
 const BITRATE = 2_500_000;
 const MEMORY_LIMIT = 64 * 1024 * 1024;
@@ -19,12 +19,13 @@ const PROFILES: readonly CodecProfile[] = [
 
 function check(signal: AbortSignal): void { if (signal.aborted) throw new DOMException('Export stopped.', 'AbortError'); }
 
-export async function selectCodec(music: boolean): Promise<CodecProfile | null> {
+export async function selectCodec(music: boolean, aspect: RecapAspect = 'vertical'): Promise<CodecProfile | null> {
   if (!globalThis.isSecureContext || typeof VideoEncoder === 'undefined') return null;
+  const { width, height } = RECAP_ASPECTS[aspect];
   for (const profile of PROFILES) {
     try {
       const [video, audio] = await Promise.all([
-        canEncodeVideo(profile.video, { width: VIDEO_WIDTH, height: VIDEO_HEIGHT, bitrate: BITRATE, frameRate: VIDEO_FPS }),
+        canEncodeVideo(profile.video, { width, height, bitrate: BITRATE, frameRate: VIDEO_FPS }),
         music ? canEncodeAudio(profile.audio, { sampleRate: 48_000, numberOfChannels: 2, bitrate: 128_000 }) : true,
       ]);
       if (video && audio) return profile;
@@ -94,7 +95,7 @@ async function probe(profile: CodecProfile, canvas: HTMLCanvasElement, timeline:
 }
 
 async function encode(timeline: RecapTimeline, assets: RenderAssets, orientation: 'white' | 'black', volume: number,
-  profile: CodecProfile, canvas: HTMLCanvasElement, signal: AbortSignal, progress: (value: ExportProgress) => void): Promise<ExportResult> {
+  profile: CodecProfile, canvas: HTMLCanvasElement, signal: AbortSignal, progress: (value: ExportProgress) => void, renderOptions: RenderFrameOptions): Promise<ExportResult> {
   const sink = await createSink(timeline.duration);
   const output = new Output({ target: sink.target, format: format(profile) });
   const video = new CanvasSource(canvas, { codec: profile.video, bitrate: BITRATE, keyFrameInterval: 2 });
@@ -116,7 +117,7 @@ async function encode(timeline: RecapTimeline, assets: RenderAssets, orientation
       }
       for (let frame = first; frame < last; frame++) {
         check(signal);
-        renderFrame(canvas, timeline, frame / VIDEO_FPS, assets, orientation);
+        renderFrame(canvas, timeline, frame / VIDEO_FPS, assets, orientation, renderOptions);
         await video.add(frame / VIDEO_FPS, 1 / VIDEO_FPS);
         if (frame % 15 === 0) progress({ phase: 'encoding', completed: frame + 1, total: frames });
         if (frame % 30 === 0) await new Promise<void>(resolve => setTimeout(resolve, 0));
@@ -139,7 +140,7 @@ function recorderMime(music: boolean): string | null {
 }
 
 async function record(timeline: RecapTimeline, assets: RenderAssets, orientation: 'white' | 'black', volume: number,
-  canvas: HTMLCanvasElement, audio: AudioContext | null, signal: AbortSignal, progress: (value: ExportProgress) => void): Promise<ExportResult> {
+  canvas: HTMLCanvasElement, audio: AudioContext | null, signal: AbortSignal, progress: (value: ExportProgress) => void, renderOptions: RenderFrameOptions): Promise<ExportResult> {
   if (typeof MediaRecorder === 'undefined' || typeof canvas.captureStream !== 'function') throw new Error('Video export is unavailable in this browser. Try a current desktop browser.');
   const mime = recorderMime(volume > 0);
   if (!mime) throw new Error('This browser cannot export the selected video and music. Try another browser.');
@@ -197,7 +198,7 @@ async function record(timeline: RecapTimeline, assets: RenderAssets, orientation
         if (now - lastTick > 1500) { stop(new Error('Recording paused unexpectedly. Keep this device awake and retry.')); return; }
         lastTick = now;
         const elapsed = volume > 0 && audio ? audio.currentTime - audioStart : (now - started) / 1000;
-        renderFrame(canvas, timeline, Math.min(elapsed, timeline.duration), assets, orientation);
+        renderFrame(canvas, timeline, Math.min(elapsed, timeline.duration), assets, orientation, renderOptions);
         progress({ phase: 'recording', completed: Math.min(elapsed, timeline.duration), total: timeline.duration });
         if (elapsed >= timeline.duration) { stop(null); return; }
         frame = requestAnimationFrame(draw);
@@ -206,7 +207,7 @@ async function record(timeline: RecapTimeline, assets: RenderAssets, orientation
       document.addEventListener('visibilitychange', visibility);
       audio?.addEventListener('statechange', audioState);
       try {
-        renderFrame(canvas, timeline, 0, assets, orientation);
+        renderFrame(canvas, timeline, 0, assets, orientation, renderOptions);
         recorder.start(1000);
         if (destination && audio) stopMusic = scheduleMusic(audio, destination, timeline, { offset: 0, at: audioStart, duration: timeline.duration, volume });
         frame = requestAnimationFrame(draw);
@@ -216,24 +217,26 @@ async function record(timeline: RecapTimeline, assets: RenderAssets, orientation
 }
 
 export async function exportRecap(timeline: RecapTimeline, assets: RenderAssets, orientation: 'white' | 'black', volume: number,
-  signal: AbortSignal, progress: (value: ExportProgress) => void): Promise<ExportResult> {
+  signal: AbortSignal, progress: (value: ExportProgress) => void, renderOptions: RenderFrameOptions = {}): Promise<ExportResult> {
   // Start a silent audio context during the initiating click for the live fallback.
   let audio: AudioContext | null = null;
   if (volume > 0 && typeof AudioContext !== 'undefined') {
     try { audio = new AudioContext(); void audio.resume().catch(() => undefined); } catch { /* Offline encoding can still succeed. */ }
   }
-  const canvas = document.createElement('canvas'); canvas.width = VIDEO_WIDTH; canvas.height = VIDEO_HEIGHT;
+  const aspect: RecapAspect = renderOptions.aspect ?? 'vertical';
+  const dims = RECAP_ASPECTS[aspect];
+  const canvas = document.createElement('canvas'); canvas.width = dims.width; canvas.height = dims.height;
   let wake: WakeLockSentinel | null = null;
   try {
     check(signal);
     if (navigator.wakeLock && !document.hidden) wake = await navigator.wakeLock.request('screen').catch(() => null);
-    renderFrame(canvas, timeline, 0, assets, orientation);
-    const profile = await selectCodec(volume > 0);
+    renderFrame(canvas, timeline, 0, assets, orientation, renderOptions);
+    const profile = await selectCodec(volume > 0, aspect);
     if (profile) {
       try { await probe(profile, canvas, timeline, volume, signal); }
-      catch (error) { check(signal); if (!(error instanceof Error)) throw error; return await record(timeline, assets, orientation, volume, canvas, audio, signal, progress); }
-      return await encode(timeline, assets, orientation, volume, profile, canvas, signal, progress);
+      catch (error) { check(signal); if (!(error instanceof Error)) throw error; return await record(timeline, assets, orientation, volume, canvas, audio, signal, progress, renderOptions); }
+      return await encode(timeline, assets, orientation, volume, profile, canvas, signal, progress, renderOptions);
     }
-    return await record(timeline, assets, orientation, volume, canvas, audio, signal, progress);
+    return await record(timeline, assets, orientation, volume, canvas, audio, signal, progress, renderOptions);
   } finally { await audio?.close().catch(() => undefined); await wake?.release().catch(() => undefined); canvas.width = 0; canvas.height = 0; }
 }

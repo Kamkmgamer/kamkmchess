@@ -74,7 +74,15 @@ test('cancels an export and reuses saved analysis after reopening', async ({ pag
   await page.getByRole('button', { name: 'Flip video board', exact: true }).click();
   await page.getByRole('radio', { name: 'Highlights', exact: true }).check();
   await page.getByRole('slider', { name: 'Music volume', exact: true }).press('Home');
-  await expect(page.locator('.recap-canvas')).toBeVisible();
+  const preview = page.locator('.recap-canvas');
+  await expect(preview).toBeVisible();
+  for (const [name, width, height] of [['Square (1:1)', 1080, 1080], ['Landscape (16:9)', 1280, 720], ['Vertical (9:16)', 720, 1280]] as const) {
+    await page.getByRole('radio', { name, exact: true }).check();
+    await expect(preview).toHaveAttribute('width', String(width));
+    await expect(preview).toHaveAttribute('height', String(height));
+    const box = await preview.boundingBox();
+    expect(box!.width / box!.height).toBeCloseTo(width / height, 2);
+  }
 });
 
 test('records a video with music through the foreground fallback', async ({ page }, testInfo) => {

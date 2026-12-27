@@ -15,4 +15,314 @@
   --board-dest: rgb(20 20 20 / 16%);
   --board-dest-ring: rgb(20 20 20 / 18%);
   --board-dest-hover: rgb(255 255 51 / 35%);
+
+  /* Move review verdict tokens — default (light) balanced studio palette.
+     Every theme below harmonizes these hues to its own accent, warning, and error roles. */
+  --grade-brilliant: #0f9d96;
+  --grade-brilliant-fg: #ffffff;
+  --grade-great: #2b6cb0;
+  --grade-great-fg: #ffffff;
+  --grade-tricky: #7c4dff;
+  --grade-tricky-fg: #ffffff;
+  --grade-best: #4c9a3e;
+  --grade-best-fg: #ffffff;
+  --grade-excellent: #65a844;
+  --grade-excellent-fg: #ffffff;
+  --grade-good: #6f9468;
+  --grade-good-fg: #ffffff;
+  --grade-book: #997954;
+  --grade-book-fg: #ffffff;
+  --grade-inaccuracy: #a36d06;
+  --grade-inaccuracy-fg: #ffffff;
+  --grade-mistake: #c96214;
+  --grade-mistake-fg: #ffffff;
+  --grade-miss: #d1473e;
+  --grade-miss-fg: #ffffff;
+  --grade-blunder: #bf2226;
+  --grade-blunder-fg: #ffffff;
+  --grade-forced: #6b726d;
+  --grade-forced-fg: #ffffff;
+  --grade-unreviewed: #6b726d;
+  --grade-unreviewed-fg: #ffffff;
 }
+
+/* Dark appearance base lift so verdicts remain vivid without harsh glare on dark surfaces. */
+:root[data-appearance='dark'] {
+  --grade-brilliant: #22c7bf;
+  --grade-brilliant-fg: #082322;
+  --grade-great: #5e9ef0;
+  --grade-great-fg: #08192e;
+  --grade-tricky: #a77dff;
+  --grade-tricky-fg: #1c0f38;
+  --grade-best: #76c959;
+  --grade-best-fg: #0d2407;
+  --grade-excellent: #92cf67;
+  --grade-excellent-fg: #132607;
+  --grade-good: #8eb086;
+  --grade-good-fg: #11210e;
+  --grade-book: #c4a075;
+  --grade-book-fg: #24190c;
+  --grade-inaccuracy: #f0be3c;
+  --grade-inaccuracy-fg: #2b1e03;
+  --grade-mistake: #f59342;
+  --grade-mistake-fg: #2e1504;
+  --grade-miss: #ff7c70;
+  --grade-miss-fg: #300e0b;
+  --grade-blunder: #f25252;
+  --grade-blunder-fg: #260606;
+  --grade-forced: #8a918c;
+  --grade-forced-fg: #121413;
+  --grade-unreviewed: #8a918c;
+  --grade-unreviewed-fg: #121413;
+}
+
+/* 1. Screen — editorial warm sand-gold & charcoal harmony */
+:root[data-theme='screen'] {
+  --grade-brilliant: #1c8a7e;
+  --grade-great: #446e8c;
+  --grade-tricky: #7e528f;
+  --grade-best: #4c8248;
+  --grade-excellent: #699457;
+  --grade-good: #7d8f6e;
+  --grade-book: #997942;
+  --grade-inaccuracy: #9e6b12;
+  --grade-mistake: #bd5d20;
+  --grade-miss: #c24b42;
+  --grade-blunder: #ad242b;
+}
+:root[data-theme='screen'][data-appearance='dark'] {
+  --grade-brilliant: #47bfb2;
+  --grade-great: #7baad0;
+  --grade-tricky: #b689cc;
+  --grade-best: #7db874;
+  --grade-excellent: #99c484;
+  --grade-good: #99ad89;
+  --grade-book: var(--t3-accent, #cfbb86);
+  --grade-inaccuracy: var(--t3-warning, #e3b96b);
+  --grade-mistake: #e88e4f;
+  --grade-miss: #eb7a70;
+  --grade-blunder: var(--t3-error, #ff6467);
+  --grade-blunder-fg: #29090a;
+}
+
+/* 2. T3 Code — crisp studio cobalt & high-contrast signals */
+:root[data-theme='t3-code'] {
+  --grade-brilliant: #0891b2;
+  --grade-great: var(--t3-accent, #1b4ed8);
+  --grade-tricky: #7c3aed;
+  --grade-best: #16a34a;
+  --grade-excellent: #4dab4a;
+  --grade-good: #6c9678;
+  --grade-book: #8c7258;
+  --grade-inaccuracy: #b06205;
+  --grade-mistake: #d14c08;
+  --grade-miss: #d93636;
+  --grade-blunder: var(--t3-error-foreground, #c10007);
+}
+:root[data-theme='t3-code'][data-appearance='dark'] {
+  --grade-brilliant: #22d3ee;
+  --grade-great: var(--t3-update-foreground, #51a2ff);
+  --grade-tricky: #a78bfa;
+  --grade-best: #4ade80;
+  --grade-excellent: #74d987;
+  --grade-good: #86b595;
+  --grade-book: #bfa07e;
+  --grade-inaccuracy: var(--t3-warning-foreground, #ffb900);
+  --grade-mistake: #fb923c;
+  --grade-miss: #f87171;
+  --grade-blunder: var(--t3-error, #fb414a);
+  --grade-blunder-fg: #260507;
+}
+
+/* 3. T3 Chat — orchid-rose & jewel-tone accents */
+:root[data-theme='t3-chat'] {
+  --grade-brilliant: #0d8f83;
+  --grade-great: #4b59b8;
+  --grade-tricky: var(--t3-accent, #c02684);
+  --grade-best: #268c58;
+  --grade-excellent: #439964;
+  --grade-good: #5f8c73;
+  --grade-book: #8d6472;
+  --grade-inaccuracy: #a66c10;
+  --grade-mistake: #c45729;
+  --grade-miss: #c93b5c;
+  --grade-blunder: var(--t3-error-foreground, #a51e42);
+}
+:root[data-theme='t3-chat'][data-appearance='dark'] {
+  --grade-brilliant: #36d4c4;
+  --grade-great: #8c9eff;
+  --grade-tricky: #f06cb8;
+  --grade-best: #58d494;
+  --grade-excellent: #7cdba8;
+  --grade-good: #8dbda3;
+  --grade-book: #c79caa;
+  --grade-inaccuracy: #f0b854;
+  --grade-mistake: #f48f5c;
+  --grade-miss: #ff7393;
+  --grade-blunder: #f5587a;
+  --grade-blunder-fg: #26050d;
+}
+
+/* 4. Grove — botanical forest sage & earthy warmth */
+:root[data-theme='grove'] {
+  --grade-brilliant: #0d8783;
+  --grade-great: #2f668c;
+  --grade-tricky: #704ca0;
+  --grade-best: var(--t3-accent, #2e845c);
+  --grade-excellent: #449161;
+  --grade-good: #5e8c6c;
+  --grade-book: #826b49;
+  --grade-inaccuracy: #a1710e;
+  --grade-mistake: #c25c1d;
+  --grade-miss: #c7473c;
+  --grade-blunder: var(--t3-error-foreground, #b52627);
+}
+:root[data-theme='grove'][data-appearance='dark'] {
+  --grade-brilliant: #38cbbd;
+  --grade-great: #6ca8d9;
+  --grade-tricky: #b08ee0;
+  --grade-best: var(--t3-accent, #6ad19b);
+  --grade-excellent: #86dbab;
+  --grade-good: #8eb59c;
+  --grade-book: #bfa37c;
+  --grade-inaccuracy: #ebbd52;
+  --grade-mistake: #f08f4d;
+  --grade-miss: #f57a6e;
+  --grade-blunder: var(--t3-error, #ef594f);
+  --grade-blunder-fg: #260705;
+}
+
+/* 5. Ocean — coastal cerulean & maritime reef palette */
+:root[data-theme='ocean'] {
+  --grade-brilliant: #08889e;
+  --grade-great: var(--t3-accent, #2b6cb0);
+  --grade-tricky: #604dc0;
+  --grade-best: #248560;
+  --grade-excellent: #3f9672;
+  --grade-good: #5a8a7c;
+  --grade-book: #78725e;
+  --grade-inaccuracy: #a37210;
+  --grade-mistake: #c45e21;
+  --grade-miss: #cc4a43;
+  --grade-blunder: var(--t3-error-foreground, #b82930);
+}
+:root[data-theme='ocean'][data-appearance='dark'] {
+  --grade-brilliant: #38d2e8;
+  --grade-great: var(--t3-accent, #75b4e8);
+  --grade-tricky: #9f8ef2;
+  --grade-best: #52cc9e;
+  --grade-excellent: #78d6b0;
+  --grade-good: #84b3a6;
+  --grade-book: #b0aa92;
+  --grade-inaccuracy: #f0bf54;
+  --grade-mistake: #f29050;
+  --grade-miss: #f77a72;
+  --grade-blunder: var(--t3-error, #ef594f);
+  --grade-blunder-fg: #260705;
+}
+
+/* 6. Ember — warm copper, bronze, and kiln tones */
+:root[data-theme='ember'] {
+  --grade-brilliant: #11827b;
+  --grade-great: #376487;
+  --grade-tricky: #804382;
+  --grade-best: #3f7d42;
+  --grade-excellent: #598f4d;
+  --grade-good: #6e875f;
+  --grade-book: #8c633f;
+  --grade-inaccuracy: var(--t3-accent, #b05e20);
+  --grade-mistake: #c24d1b;
+  --grade-miss: #c43f39;
+  --grade-blunder: var(--t3-error-foreground, #b02024);
+}
+:root[data-theme='ember'][data-appearance='dark'] {
+  --grade-brilliant: #40c4bc;
+  --grade-great: #75a8d1;
+  --grade-tricky: #c484c7;
+  --grade-best: #76bf73;
+  --grade-excellent: #95cc84;
+  --grade-good: #9bb588;
+  --grade-book: #c79a70;
+  --grade-inaccuracy: var(--t3-accent, #e5a363);
+  --grade-mistake: #f2814b;
+  --grade-miss: #f27068;
+  --grade-blunder: var(--t3-error, #ef594f);
+  --grade-blunder-fg: #260705;
+}
+
+/* 7. Iris — amethyst & twilight violet prism */
+:root[data-theme='iris'] {
+  --grade-brilliant: #098a96;
+  --grade-great: #3b5cad;
+  --grade-tricky: var(--t3-accent, #6f46c9);
+  --grade-best: #26855b;
+  --grade-excellent: #44966c;
+  --grade-good: #608a75;
+  --grade-book: #806a87;
+  --grade-inaccuracy: #a17012;
+  --grade-mistake: #c25c21;
+  --grade-miss: #c94256;
+  --grade-blunder: var(--t3-error-foreground, #b52236);
+}
+:root[data-theme='iris'][data-appearance='dark'] {
+  --grade-brilliant: #3cd4e0;
+  --grade-great: #7c9ef2;
+  --grade-tricky: var(--t3-accent, #a882f5);
+  --grade-best: #58cf98;
+  --grade-excellent: #7cd9ab;
+  --grade-good: #8ab8a1;
+  --grade-book: #b8a0c2;
+  --grade-inaccuracy: #f0be52;
+  --grade-mistake: #f28d52;
+  --grade-miss: #fa7587;
+  --grade-blunder: var(--t3-error, #ef594f);
+  --grade-blunder-fg: #260705;
+}
+
+/* Bridge attribute so any review badge, card, or count picks up the active theme's verdict tokens. */
+[data-grade='brilliant']  { --grade-color: var(--grade-brilliant);  --grade-ink: var(--grade-brilliant-fg); }
+[data-grade='great']      { --grade-color: var(--grade-great);      --grade-ink: var(--grade-great-fg); }
+[data-grade='tricky']     { --grade-color: var(--grade-tricky);     --grade-ink: var(--grade-tricky-fg); }
+[data-grade='best']       { --grade-color: var(--grade-best);       --grade-ink: var(--grade-best-fg); }
+[data-grade='excellent']  { --grade-color: var(--grade-excellent);  --grade-ink: var(--grade-excellent-fg); }
+[data-grade='good']       { --grade-color: var(--grade-good);       --grade-ink: var(--grade-good-fg); }
+[data-grade='book']       { --grade-color: var(--grade-book);       --grade-ink: var(--grade-book-fg); }
+[data-grade='inaccuracy'] { --grade-color: var(--grade-inaccuracy); --grade-ink: var(--grade-inaccuracy-fg); }
+[data-grade='mistake']    { --grade-color: var(--grade-mistake);    --grade-ink: var(--grade-mistake-fg); }
+[data-grade='miss']       { --grade-color: var(--grade-miss);       --grade-ink: var(--grade-miss-fg); }
+[data-grade='blunder']    { --grade-color: var(--grade-blunder);    --grade-ink: var(--grade-blunder-fg); }
+[data-grade='forced']     { --grade-color: var(--grade-forced);     --grade-ink: var(--grade-forced-fg); }
+[data-grade='unreviewed'] { --grade-color: var(--grade-unreviewed); --grade-ink: var(--grade-unreviewed-fg); }
+
+.verdict-glyph-text {
+  font-weight: 800;
+  letter-spacing: -0.05em;
+  line-height: 1;
+}
+
+.verdict-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--grade-color);
+  color: var(--grade-ink);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.verdict-dot {
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--grade-color);
+  color: var(--grade-ink);
+  flex: 0 0 auto;
+  line-height: 1;
+}
+.verdict-dot-sm { width: 18px; height: 18px; font-size: 9.5px; }
+.verdict-dot-md { width: 22px; height: 22px; font-size: 11px; }
+.verdict-dot-lg { width: 26px; height: 26px; font-size: 12px; }

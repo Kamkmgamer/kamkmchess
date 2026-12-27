@@ -1,6 +1,7 @@
 import interTight from '@fontsource-variable/inter-tight/files/inter-tight-latin-wght-normal.woff2?url';
 import { parsePosition } from '../rules/index.js';
 import type { PieceOnSquare } from '../rules/index.js';
+import { resolveThemeGradeColors, type ResolvedGradeColors } from '../review/grade-theme.js';
 import { GRADE_LABELS } from '../review/grades.js';
 import type { MoveGrade } from '../review/grades.js';
 import type { GameReview, ReviewedMove } from '../review/review.js';
@@ -18,6 +19,26 @@ export const VIDEO_WIDTH = 720;
 export const VIDEO_HEIGHT = 1280;
 export const VIDEO_FPS = 30;
 
+export type RecapAspect = 'vertical' | 'square' | 'landscape';
+
+export interface RecapDimensions {
+  readonly width: number;
+  readonly height: number;
+  readonly label: string;
+}
+
+export const RECAP_ASPECTS: Readonly<Record<RecapAspect, RecapDimensions>> = Object.freeze({
+  vertical: { width: VIDEO_WIDTH, height: VIDEO_HEIGHT, label: 'Vertical (9:16)' },
+  square: { width: 1080, height: 1080, label: 'Square (1:1)' },
+  landscape: { width: 1280, height: 720, label: 'Landscape (16:9)' },
+});
+
+export interface RenderFrameOptions {
+  readonly gradeColors?: ResolvedGradeColors;
+  readonly aspect?: RecapAspect;
+  readonly movePlans?: ReadonlyMap<number, string> | null;
+}
+
 const W = VIDEO_WIDTH, H = VIDEO_HEIGHT;
 const FONT_FAMILY = 'Recap Inter Tight';
 const FONT = `"${FONT_FAMILY}", "Segoe UI", system-ui, sans-serif`;
@@ -27,10 +48,11 @@ const BX = 52, BY = 188, SQ = 77, BS = SQ * 8, EBX = 22, EBW = 16, PX = 40, PW =
 const CARD_H = 52, TOP_CARD = 128, BOTTOM_CARD = BY + BS + 8, MOVE_Y = 878, MOVE_H = 104, GRAPH_Y = 996, GRAPH_H = 132;
 
 type Grade = MoveGrade | 'checkmate';
-const GRADE_COLORS: Record<Grade, string> = { great: '#7ec4f0', best: '#a8cc6c', good: '#c5cfa0', 'slight-inaccuracy': '#e3cf8e', inaccuracy: '#f2c973',
-  mistake: '#f6a46c', blunder: '#ff7566', forced: '#a7a2ae', unreviewed: '#8a8592', checkmate: '#f2d27a' };
-const GLYPHS: Partial<Record<Grade, string>> = { great: '!', 'slight-inaccuracy': '?!', inaccuracy: '?!', mistake: '?', blunder: '??', checkmate: '#', unreviewed: '?' };
-const NOTABLE = new Set<Grade>(['great', 'inaccuracy', 'mistake', 'blunder', 'checkmate']);
+const GLYPHS: Partial<Record<Grade, string>> = {
+  brilliant: '!!', great: '!', tricky: '!?', excellent: '✓', book: 'B', inaccuracy: '?!',
+  mistake: '?', miss: '×', blunder: '??', checkmate: '#', unreviewed: '?',
+};
+const NOTABLE = new Set<Grade>(['brilliant', 'great', 'tricky', 'inaccuracy', 'mistake', 'miss', 'blunder', 'checkmate']);
 const VALUES: Record<PieceOnSquare['type'], number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 const CREDIT: Record<PieceStyle, readonly string[]> = {
   merida: ['Merida by Armando Hernandez Marroquin', 'github.com/lichess-org/lila · GPL-2.0-or-later'],
@@ -142,7 +164,7 @@ interface Frames {
   readonly chapters: readonly Chapter[];
   readonly headline: string;
   readonly kings: { readonly w: string | null; readonly b: string | null };
-  readonly glows: readonly (readonly [number, string, number])[];
+  readonly glows: readonly (readonly [number, Grade, number])[];
   readonly mate: number | null;
   readonly matedColor: 'w' | 'b' | null;
   readonly whiteFirst: boolean;
@@ -208,16 +230,16 @@ function framesFor(timeline: RecapTimeline, assets: RenderAssets): Frames {
       meta: [a === b ? `Move ${a}` : `Moves ${a}–${b}`, ...facts].join(' · ') });
   }
   if (!chapters.length) chapters.push({ from: 0, at: 0, title: resultCaption(review), meta: 'No moves were played' });
-  const glows: [number, string, number][] = [];
+  const glows: [number, Grade, number][] = [];
   for (const scene of scenes) {
     const move = scene.move!, grade = gradeOf(move);
-    if (move.san.includes('=')) glows.push([scene.land, '#f2d27a', 0.9]);
-    else if (scene.key && NOTABLE.has(grade)) glows.push([scene.land, GRADE_COLORS[grade], grade === 'blunder' ? 1 : 0.75]);
-    else if (grade === 'inaccuracy') glows.push([scene.land, GRADE_COLORS[grade], 0.42]);
+    if (move.san.includes('=')) glows.push([scene.land, 'checkmate', 0.9]);
+    else if (scene.key && NOTABLE.has(grade)) glows.push([scene.land, grade, grade === 'blunder' ? 1 : 0.75]);
+    else if (grade === 'inaccuracy') glows.push([scene.land, grade, 0.42]);
   }
   const final = moves.at(-1);
   const mated = final?.san.endsWith('#') ? (final.side === 'white' ? 'b' : 'w') : null;
-  const rows: MoveGrade[] = ['great', 'best', 'good', ...(counts.white['slight-inaccuracy'] || counts.black['slight-inaccuracy'] ? ['slight-inaccuracy' as const] : []), 'inaccuracy', 'mistake', 'blunder'];
+  const rows = (Object.keys(GRADE_LABELS) as MoveGrade[]).filter(grade => counts.white[grade] || counts.black[grade]);
   const frames: Frames = { beat: 60 / timeline.bpm, scenes, glide, ending: timeline.scenes.at(-1)!, landAt, wp, evals, accuracy, material, captured, check, chapters,
     headline: recapHeadline(review), kings: { w: startPieces.find(piece => piece.type === 'k' && piece.color === 'w')?.square ?? null,
       b: startPieces.find(piece => piece.type === 'k' && piece.color === 'b')?.square ?? null },
@@ -264,8 +286,8 @@ function headlineLines(context: CanvasRenderingContext2D, text: string, width: n
   return { lines: [text], size: 24 };
 }
 
-function drawIcon(context: CanvasRenderingContext2D, grade: Grade, cx: number, cy: number, r: number): void {
-  context.fillStyle = BG; context.strokeStyle = BG;
+function drawIcon(context: CanvasRenderingContext2D, ink: string, grade: Grade, cx: number, cy: number, r: number): void {
+  context.fillStyle = ink; context.strokeStyle = ink;
   if (grade === 'best') {
     context.beginPath();
     for (let i = 0; i < 10; i++) {
@@ -284,14 +306,14 @@ function drawIcon(context: CanvasRenderingContext2D, grade: Grade, cx: number, c
     context.restore();
   }
 }
-function drawBadge(context: CanvasRenderingContext2D, grade: Grade | null, cx: number, cy: number, r: number): void {
+function drawBadge(context: CanvasRenderingContext2D, colors: ResolvedGradeColors, grade: Grade | null, cx: number, cy: number, r: number): void {
   if (r <= 0) return;
   context.save();
   context.shadowColor = 'rgba(0,0,0,0.45)'; context.shadowBlur = 8; context.shadowOffsetY = 2;
-  context.fillStyle = grade ? GRADE_COLORS[grade] : '#45414b';
+  context.fillStyle = grade === 'checkmate' ? GOLD : grade ? colors.fill[grade] : '#45414b';
   context.beginPath(); context.arc(cx, cy, r, 0, Math.PI * 2); context.fill();
   context.restore();
-  if (grade) drawIcon(context, grade, cx, cy, r);
+  if (grade) drawIcon(context, grade === 'checkmate' ? BG : colors.ink[grade], grade, cx, cy, r);
 }
 function drawPiece(context: CanvasRenderingContext2D, images: ReadonlyMap<string, HTMLImageElement>, code: string, cx: number, cy: number, size: number, alpha = 1, rotation = 0): void {
   const image = images.get(code);
@@ -305,7 +327,11 @@ function drawPiece(context: CanvasRenderingContext2D, images: ReadonlyMap<string
 
 /** Seeking, preview, and export use exactly the same chess frame renderer, a pure function of time. */
 export function renderFrame(canvas: HTMLCanvasElement, timeline: RecapTimeline, seconds: number,
-  assets: RenderAssets, orientation: 'white' | 'black'): void {
+  assets: RenderAssets, orientation: 'white' | 'black', options: RenderFrameOptions = {}): void {
+  const colors = options.gradeColors ?? resolveThemeGradeColors();
+  const fills = { ...colors.fill, checkmate: GOLD };
+  const dims = RECAP_ASPECTS[options.aspect ?? 'vertical'];
+  const wide = dims.width >= dims.height;
   const context = canvas.getContext('2d');
   if (!context) throw new Error('This browser cannot draw the video.');
   const f = framesFor(timeline, assets);
@@ -351,16 +377,29 @@ export function renderFrame(canvas: HTMLCanvasElement, timeline: RecapTimeline, 
   const nextFlight = upcoming ? upcoming.jump ? upcoming.start : upcoming.land - glide : Infinity;
 
   context.save();
-  context.scale(canvas.width / W, canvas.height / H);
+  context.scale(canvas.width / dims.width, canvas.height / dims.height);
   context.textAlign = 'left'; context.textBaseline = 'alphabetic';
-  context.fillStyle = BG; context.fillRect(0, 0, W, H);
+  context.fillStyle = BG; context.fillRect(0, 0, dims.width, dims.height);
+
+  // The wide formats place the information beside the board. Keep the king
+  // tiles and the cover centered until the board slides into its final column.
+  const boardScale = wide ? Math.min(dims.height / 900, dims.width / 1280) : 1;
+  const boardWidth = W * boardScale;
+  const boardTransform = () => {
+    if (!wide) return;
+    context.translate((dims.width - boardWidth) * (1 - kFly) / 2, dims.height / 2);
+    context.scale(boardScale, boardScale);
+    context.translate(0, -lerp(620, 454, kFly));
+  };
+  context.save();
+  boardTransform();
   const haze = context.createRadialGradient(W / 2, 520, 60, W / 2, 520, 720);
   haze.addColorStop(0, 'rgba(60,54,70,0.42)'); haze.addColorStop(1, 'rgba(0,0,0,0)');
   context.fillStyle = haze; context.fillRect(0, 0, W, H);
 
   // ---- the board: punches on the moves that decide the game and steps back for the summary
   context.save();
-  const shrink = lerp(1, 0.58, kSum);
+  const shrink = wide ? 1 : lerp(1, 0.58, kSum);
   context.translate(W / 2, BY); context.scale(shrink, shrink); context.translate(-W / 2, -BY);
   let punch = 0, shake = 0;
   for (const scene of f.scenes) {
@@ -381,7 +420,7 @@ export function renderFrame(canvas: HTMLCanvasElement, timeline: RecapTimeline, 
     const d = t - at;
     if (d < -0.05 || d >= 2.4) continue;
     const a = strength * Math.exp(-Math.max(0, d) / 0.9) * smooth((d + 0.05) / 0.12);
-    if (a > glowA) { glowA = a; glowC = color; }
+    if (a > glowA) { glowA = a; glowC = fills[color]; }
   }
   if (f.mate !== null && t >= f.mate) { const a = 0.55 + 0.25 * Math.exp(-(t - f.mate) / 1.2); if (a > glowA) { glowA = a; glowC = GOLD; } }
   if (glowA > 0.01) {
@@ -407,7 +446,7 @@ export function renderFrame(canvas: HTMLCanvasElement, timeline: RecapTimeline, 
     const move = scene.move!, grade = gradeOf(move), tinted = NOTABLE.has(grade) && grade !== 'checkmate';
     for (const key of [move.uci.slice(0, 2), move.uci.slice(2, 4)]) {
       const [x, y] = squareXY(key);
-      context.globalAlpha = (tinted ? 0.5 : 1) * k; context.fillStyle = tinted ? GRADE_COLORS[grade] : palette.lastMove; context.fillRect(x, y, SQ, SQ);
+      context.globalAlpha = (tinted ? 0.5 : 1) * k; context.fillStyle = tinted ? fills[grade] : palette.lastMove; context.fillRect(x, y, SQ, SQ);
     }
     context.globalAlpha = 1;
   };
@@ -500,7 +539,7 @@ export function renderFrame(canvas: HTMLCanvasElement, timeline: RecapTimeline, 
   if (last && NOTABLE.has(gradeOf(last.move!))) {
     const [x, y] = squareXY(last.move!.uci.slice(2, 4));
     context.save(); context.globalAlpha = flying ? 1 - smooth((t - (flying.land - glide)) / 0.1) : 1;
-    drawBadge(context, gradeOf(last.move!), x + SQ - 11, y + 11, 15 * back(since / 0.28)); context.restore();
+    drawBadge(context, colors, gradeOf(last.move!), x + SQ - 11, y + 11, 15 * back(since / 0.28)); context.restore();
   }
   // A skip in the highlights: the board dims while it changes, and says how far it went.
   const skip = upcoming?.jump && t >= upcoming.start - 0.2 ? upcoming : null;
@@ -604,12 +643,29 @@ export function renderFrame(canvas: HTMLCanvasElement, timeline: RecapTimeline, 
   };
   const upper = flip ? 'white' : 'black', lower = flip ? 'black' : 'white';
   card(upper, TOP_CARD, panelIn(0), 30 * (1 - panelIn(0)));
-  card(lower, BOTTOM_CARD, panelIn(5) * pOut, 30 * (1 - panelIn(5)));
+  card(lower, BOTTOM_CARD, panelIn(5) * (wide ? 1 : pOut), 30 * (1 - panelIn(5)));
+  context.restore();
+
+  context.save();
+  if (wide) {
+    const panelWidth = dims.width - boardWidth;
+    const scale = Math.min(panelWidth / W, dims.height / 760);
+    context.translate(boardWidth + (panelWidth - W * scale) / 2, dims.height / 2);
+    context.scale(scale, scale);
+    context.translate(0, -906);
+    context.save();
+    context.globalAlpha = panelIn(3) * pOut;
+    context.fillStyle = TEXT;
+    fitText(context, f.headline, PX, 666, PW, 34, 750);
+    context.fillStyle = DIM;
+    fitText(context, `${players.white} vs ${players.black}`, PX, 706, PW, 22, 550);
+    context.restore();
+  }
 
   // The move card: the move just played, its grade and Stockfish's word on it.
   const moveA = panelIn(3) * pOut;
   if (moveA > 0.002) {
-    context.save(); context.globalAlpha = moveA; context.translate(30 * (1 - panelIn(3)), 0);
+    context.save(); context.globalAlpha = moveA; context.translate(30 * (1 - panelIn(3)), wide ? -110 : 0);
     roundRect(context, PX, MOVE_Y, PW, MOVE_H, 14); context.fillStyle = PANEL; context.fill();
     const move = landed?.move ?? null, cardSince = landed ? t - landed.land : 99;
     if (move) {
@@ -618,13 +674,13 @@ export function renderFrame(canvas: HTMLCanvasElement, timeline: RecapTimeline, 
       if (strong) {
         context.save(); roundRect(context, PX, MOVE_Y, PW, MOVE_H, 14); context.clip();
         const tint = context.createLinearGradient(PX, 0, PX + PW * 0.75, 0);
-        tint.addColorStop(0, GRADE_COLORS[grade]); tint.addColorStop(1, 'rgba(0,0,0,0)');
+        tint.addColorStop(0, fills[grade]); tint.addColorStop(1, 'rgba(0,0,0,0)');
         context.globalAlpha = moveA * ((landed!.key ? 0.3 : 0.18) * Math.exp(-cardSince / 1.1) + 0.08); context.fillStyle = tint;
         context.fillRect(PX, MOVE_Y, PW, MOVE_H); context.restore();
       }
       const k = easeOut(cardSince / 0.22);
       context.globalAlpha = moveA * (0.35 + 0.65 * k); context.translate(0, 8 * (1 - k));
-      drawBadge(context, grade, PX + 36, MOVE_Y + 38, 19 * (1 - 0.4 * (1 - back(cardSince / 0.3))));
+      drawBadge(context, colors, grade, PX + 36, MOVE_Y + 38, 19 * (1 - 0.4 * (1 - back(cardSince / 0.3))));
       font(context, 36, 750); context.fillStyle = DIM;
       const number = moveNumber(move);
       context.fillText(number, PX + 66, MOVE_Y + 50);
@@ -633,12 +689,13 @@ export function renderFrame(canvas: HTMLCanvasElement, timeline: RecapTimeline, 
       context.textAlign = 'right'; context.fillStyle = TEXT; font(context, 26, 750); context.fillText(f.evals[move.ply]!, PX + PW - 18, MOVE_Y + 44);
       context.fillStyle = DIM; font(context, 11, 500); context.fillText('Stockfish', PX + PW - 18, MOVE_Y + 60); context.textAlign = 'left';
       const word = grade === 'checkmate' ? 'Checkmate' : GRADE_LABELS[move.grade];
-      const note = grade === 'checkmate' ? 'The game is over.' : move.explanation;
-      font(context, 18, 700); context.fillStyle = GRADE_COLORS[grade]; context.fillText(word, PX + 22, MOVE_Y + 86);
+      const plan = options.movePlans?.get(move.ply + timeline.range.from)?.trim();
+      const note = grade === 'checkmate' ? 'The game is over.' : plan ? `“${plan}”` : move.explanation;
+      font(context, 18, 700); context.fillStyle = fills[grade]; context.fillText(word, PX + 22, MOVE_Y + 86);
       const wordWidth = context.measureText(`${word} · `).width;
       context.fillStyle = TEXT; fitText(context, `· ${note}`, PX + 22 + context.measureText(`${word} `).width, MOVE_Y + 86, PW - 44 - wordWidth, 18, 500);
     } else {
-      drawBadge(context, null, PX + 36, MOVE_Y + 38, 19);
+      drawBadge(context, colors, null, PX + 36, MOVE_Y + 38, 19);
       context.fillStyle = TEXT; font(context, 32, 750);
       fitText(context, timeline.range.from > 0 && review.moves[0] ? `Before ${review.moves[0].label}` : 'Starting position', PX + 66, MOVE_Y + 50, PW - 88, 32, 750);
       context.fillStyle = DIM; font(context, 18, 500); context.fillText(`${f.whiteFirst ? 'White' : 'Black'} to move`, PX + 22, MOVE_Y + 86);
@@ -647,8 +704,9 @@ export function renderFrame(canvas: HTMLCanvasElement, timeline: RecapTimeline, 
   }
 
   // ---- the evaluation graph, drawn as the game goes; in the summary it sits under the grade table
-  const rowsBottom = 752 + f.rows.length * 34;
-  const graphY = lerp(GRAPH_Y, rowsBottom + 16, kSum), graphH = lerp(GRAPH_H, 104, kSum);
+  const rowHeight = Math.min(34, 252 / Math.max(1, f.rows.length));
+  const rowsBottom = 752 + f.rows.length * rowHeight;
+  const graphY = lerp(wide ? 910 : GRAPH_Y, rowsBottom + 16, kSum), graphH = lerp(wide ? 192 : GRAPH_H, 104, kSum);
   const graphA = panelIn(4) * (1 - kEndOut);
   if (graphA > 0.002) {
     const head = lerp(last ? last.move!.ply - 1 + smooth(since / 0.45) : shownPly, total, kSum);
@@ -674,7 +732,7 @@ export function renderFrame(canvas: HTMLCanvasElement, timeline: RecapTimeline, 
         if (!NOTABLE.has(grade) || grade === 'checkmate') continue;
         const at = f.landAt.get(ply), r = at === undefined ? 6 : 6 * back((t - at) / 0.3);
         if (r <= 0) continue;
-        context.fillStyle = GRADE_COLORS[grade]; context.strokeStyle = PANEL; context.lineWidth = 2.5;
+        context.fillStyle = fills[grade]; context.strokeStyle = PANEL; context.lineWidth = 2.5;
         context.beginPath(); context.arc(X(ply), Y(f.wp[ply]!), r, 0, Math.PI * 2); context.fill(); context.stroke();
       }
       if (shownPly > 0 && shownPly < total && kSum < 1) { context.globalAlpha = graphA * (1 - kSum); context.fillStyle = '#cfbb86'; context.fillRect(X(reach) - 1, iy, 2, ih); }
@@ -712,18 +770,19 @@ export function renderFrame(canvas: HTMLCanvasElement, timeline: RecapTimeline, 
     context.textAlign = 'center'; context.fillStyle = DIM; font(context, 13, 500); context.fillText('Moves by grade', W / 2, 739);
     const severe = (['blunder', 'mistake', 'inaccuracy'] as const).find(grade => (f.counts.white[grade] ?? 0) + (f.counts.black[grade] ?? 0) > 0);
     f.rows.forEach((grade, i) => {
-      const y = 752 + i * 34, k = smooth((t - E0 - 0.5 - i * 0.2) / 0.3);
+      const y = 752 + i * rowHeight, k = smooth((t - E0 - 0.5 - i * Math.min(0.2, 1.4 / f.rows.length)) / 0.3);
       if (k <= 0) return;
       context.save(); context.globalAlpha = sumA * k; context.translate(18 * (1 - k), 0);
       if (grade === severe) {
-        context.globalAlpha = sumA * k * 0.18 * smooth((t - E0 - 2.2) / 0.3); context.fillStyle = GRADE_COLORS[grade];
-        context.fillRect(PX, y, PW, 34); context.globalAlpha = sumA * k;
+        context.globalAlpha = sumA * k * 0.18 * smooth((t - E0 - 2.2) / 0.3); context.fillStyle = fills[grade];
+        context.fillRect(PX, y, PW, rowHeight); context.globalAlpha = sumA * k;
       }
+      context.translate(0, rowHeight / 2 - 17);
       const white = f.counts.white[grade] ?? 0, black = f.counts.black[grade] ?? 0;
       font(context, 18, 700); context.fillStyle = white ? TEXT : FAINT; context.fillText(String(white), PX + 25, y + 23);
       context.fillStyle = black ? TEXT : FAINT; context.fillText(String(black), PX + PW - 25, y + 23);
       font(context, 15, 600); const label = GRADE_LABELS[grade], width = context.measureText(label).width;
-      drawBadge(context, grade, W / 2 - width / 2 - 6, y + 17, 9);
+      drawBadge(context, colors, grade, W / 2 - width / 2 - 6, y + 17, 9);
       context.textAlign = 'left'; context.fillStyle = TEXT; font(context, 15, 600); context.fillText(label, W / 2 - width / 2 + 10, y + 22);
       context.textAlign = 'center'; context.restore();
     });
@@ -743,6 +802,8 @@ export function renderFrame(canvas: HTMLCanvasElement, timeline: RecapTimeline, 
     context.restore();
   }
 
+  context.restore();
+  boardTransform();
   // ---- thumbnail words (frame 0 is the cover)
   if (kThumb > 0.002) {
     context.save(); context.textAlign = 'center';

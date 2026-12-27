@@ -25,6 +25,11 @@ const paths = {
   handshake: 'm4 12 3-3 4 2 2-2 4 3-3 3M7 9l-2-2M17 12l3-2',
   eye: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6',
   send: 'M21 3 10 14M21 3l-7 18-4-7-7-4z', down: 'M12 5v14m-6-6 6 6 6-6',
+  analysis: 'M4 19h16M5 15l4-5 4 3 6-8',
+  pgn: 'M6 3h9l5 5v13H6zM15 3v5h5M9 13h6M9 17h4',
+  puzzle: 'M10 4a2 2 0 1 1 4 0v2h3a1 1 0 0 1 1 1v3h-2a2 2 0 1 0 0 4h2v3a1 1 0 0 1-1 1h-3v-2a2 2 0 1 0-4 0v2H7a1 1 0 0 1-1-1v-3h2a2 2 0 1 0 0-4H6V7a1 1 0 0 1 1-1h3z',
+  library: 'M4 5h4v14H4zM10 5h4v14h-4zM16 6l4-1v14l-4 1z',
+  series: 'M4 7h10M4 12h16M4 17h10m4-12 3 3-3 3m0 4 3 3-3 3',
 } as const;
 export type IconName = keyof typeof paths;
 export function Icon({ name, label }: { name: IconName; label?: string }) {

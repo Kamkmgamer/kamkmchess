@@ -15,6 +15,7 @@ export interface IndexedDbAccountDataOptions {
 }
 
 export interface AccountGameRepository extends GuestImportPort {
+  listAccountCheckpoints(accountId: string): Promise<readonly GameCheckpointV1[]>;
   listAccountGames(accountId: string): Promise<readonly GuestGameSummary[]>;
   readAccountGame(accountId: string, gameId: string): Promise<StoredGameV1 | null>;
   deleteAccountGame(accountId: string, gameId: string): Promise<void>;
@@ -32,6 +33,27 @@ export function createIndexedDbAccountData(options: IndexedDbAccountDataOptions 
   const databaseName = (accountId: string) => `${accountDatabasePrefix}${encodeURIComponent(accountId)}`;
   const accountDataName = (accountId: string) => `${databaseName(accountId)}-account-data`;
 
+  async function listAccountCheckpoints(accountId: string) {
+    const name = databaseName(accountId);
+    const checkpoints = await readAllCheckpoints(factory, name);
+    const candidates = new Set<string>();
+    for (const value of checkpoints) if (isCheckpoint(value) && value.namespace.kind === 'account' && value.namespace.accountId === accountId) candidates.add(value.gameId);
+    const active = await listActiveContinuations(factory, accountDataName(accountId));
+    for (const pointer of active) {
+      candidates.add(pointer.gameId);
+      for (const value of await readAllCheckpoints(factory, pointer.databaseName)) {
+        if (isCheckpoint(value) && value.namespace.kind === 'account' && value.namespace.accountId === accountId) candidates.add(value.gameId);
+      }
+    }
+    const games: GameCheckpointV1[] = [];
+    for (const gameId of candidates) {
+      if (await hasTombstone(factory, accountDataName(accountId), gameId)) continue;
+      const game = await readFromDatabase(factory, await resolveDatabaseName(factory, accountDataName(accountId), name, gameId), gameId);
+      if (game?.checkpoint.namespace.kind === 'account' && game.checkpoint.namespace.accountId === accountId) games.push(game.checkpoint);
+    }
+    return games.sort((left, right) => right.updatedAtMs - left.updatedAtMs);
+  }
+
   return {
     async listGuestGames() {
       const guest = await openGameStore({ factory, databaseName: guestDatabaseName });
@@ -41,7 +63,7 @@ export function createIndexedDbAccountData(options: IndexedDbAccountDataOptions 
         for (const value of checkpoints) {
           if (!isCheckpoint(value) || value.namespace.kind !== 'guest') continue;
           const game = await guest.readGame(value.gameId);
-          if (game) summaries.push(toSummary(game));
+          if (game) summaries.push(toSummary(game.checkpoint));
         }
         return summaries.sort((left, right) => right.updatedAtMs - left.updatedAtMs);
       } finally { guest.close(); }
@@ -58,25 +80,9 @@ export function createIndexedDbAccountData(options: IndexedDbAccountDataOptions 
         await account.importGameArchive(toArchive({ ...source, checkpoint }), []);
       } finally { guest.close(); account.close(); }
     },
+    listAccountCheckpoints,
     async listAccountGames(accountId) {
-      const name = databaseName(accountId);
-      const checkpoints = await readAllCheckpoints(factory, name);
-      const candidates = new Set<string>();
-      for (const value of checkpoints) if (isCheckpoint(value) && value.namespace.kind === 'account' && value.namespace.accountId === accountId) candidates.add(value.gameId);
-      const active = await listActiveContinuations(factory, accountDataName(accountId));
-      for (const pointer of active) {
-        candidates.add(pointer.gameId);
-        for (const value of await readAllCheckpoints(factory, pointer.databaseName)) {
-          if (isCheckpoint(value) && value.namespace.kind === 'account' && value.namespace.accountId === accountId) candidates.add(value.gameId);
-        }
-      }
-      const summaries: GuestGameSummary[] = [];
-      for (const gameId of candidates) {
-        if (await hasTombstone(factory, accountDataName(accountId), gameId)) continue;
-        const game = await readFromDatabase(factory, await resolveDatabaseName(factory, accountDataName(accountId), name, gameId), gameId);
-        if (game?.checkpoint.namespace.kind === 'account' && game.checkpoint.namespace.accountId === accountId) summaries.push(toSummary(game));
-      }
-      return summaries.sort((left, right) => right.updatedAtMs - left.updatedAtMs);
+      return (await listAccountCheckpoints(accountId)).map(toSummary);
     },
     async readAccountGame(accountId, gameId) {
       if (await hasTombstone(factory, accountDataName(accountId), gameId)) return null;
@@ -144,15 +150,15 @@ export function createIndexedDbAccountData(options: IndexedDbAccountDataOptions 
   };
 }
 
-function toSummary(game: StoredGameV1): GuestGameSummary {
-  const result = game.checkpoint.result.kind === 'final' ? `${game.checkpoint.result.winner} · ${game.checkpoint.result.reason}` : game.checkpoint.result.kind;
+function toSummary(checkpoint: GameCheckpointV1): GuestGameSummary {
+  const result = checkpoint.result.kind === 'final' ? `${checkpoint.result.winner} · ${checkpoint.result.reason}` : checkpoint.result.kind;
   return {
-    gameId: game.checkpoint.gameId,
-    updatedAtMs: game.checkpoint.updatedAtMs,
-    revision: game.checkpoint.revision,
+    gameId: checkpoint.gameId,
+    updatedAtMs: checkpoint.updatedAtMs,
+    revision: checkpoint.revision,
     result,
-    hasDiscardedLines: game.checkpoint.archive.discardedLines.length > 0,
-    practice: game.checkpoint.practice.mode === 'practice',
+    hasDiscardedLines: checkpoint.archive.discardedLines.length > 0,
+    practice: checkpoint.practice.mode === 'practice',
     unsynced: true,
   };
 }

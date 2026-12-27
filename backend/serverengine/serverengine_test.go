@@ -11,6 +11,21 @@ import (
 	"github.com/Kamkmgamer/kamkmchess/backend/onlineauth"
 )
 
+func TestEngineSeatStrengthRoundTrip(t *testing.T) {
+	for _, test := range []struct{ input, want int }{{0, 0}, {1, 800}, {1700, 1700}, {4000, 3190}} {
+		id, err := ParticipantIDWithElo(750*time.Millisecond, test.input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if think, ok := ThinkOf(id); !ok || think != 750*time.Millisecond {
+			t.Fatalf("invalid think time for %q: %v", id, think)
+		}
+		if got := EloOf(id); got != test.want {
+			t.Errorf("EloOf(%q) = %d, want %d", id, got, test.want)
+		}
+	}
+}
+
 type fakeMatches struct {
 	match       online.Match
 	executed    []online.Command

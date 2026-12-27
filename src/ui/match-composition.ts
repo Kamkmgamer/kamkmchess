@@ -1,3 +1,4 @@
+import type { AccountGameRepository } from '../accounts/indexeddb.js';
 import { DEFAULT_TIME_CONTROL } from '../clocks/index.js';
 import { getOrCreateGameController, releaseGameController } from '../controller/index.js';
 import type { GameController, GameControllerSetupV1, HumanSideChoice, ModelSelection } from '../controller/index.js';
@@ -12,6 +13,7 @@ import type { PlayerSelectionV1 } from '../storage/index.js';
 import { openGameStore } from '../storage/index.js';
 import type { GameStore } from '../storage/index.js';
 import { MODEL_TURN_MAX_OUTPUT_TOKENS } from '../providers/model-turn-config.js';
+import { personaInstructionSuffix } from '../moves/personas.js';
 
 const ACTIVE_GAME_KEY = 'kamkmchess.active-game.v1';
 const storePromise = openGameStore();
@@ -32,6 +34,7 @@ export interface LocalGameOptions {
 export interface MatchCompositionOptions {
   readonly namespace?: ConnectionNamespace;
   readonly registryScope?: string;
+  readonly accountGames?: AccountGameRepository;
   readonly gameStore?: Promise<GameStore>;
   /** Injected game stores are owned by default; the shared guest default is never closed. */
   readonly ownsGameStore?: boolean;
@@ -111,6 +114,7 @@ export class MatchComposition {
   readonly registryScope: string;
   readonly connectionStore: Promise<ConnectionStore>;
   readonly opponentService: Promise<OpponentService>;
+  private readonly accountGames: AccountGameRepository | undefined;
   private readonly gameStore: Promise<GameStore>;
   private readonly ownsGameStore: boolean;
   private readonly sessions = new Set<LocalGameSession>();
@@ -126,6 +130,7 @@ export class MatchComposition {
     this.registryScope = options.registryScope ?? JSON.stringify(this.namespace);
     if (!this.registryScope) throw new TypeError('A stable controller registry scope is required.');
     this.connectionStore = options.connectionStore ?? connectionStorePromise;
+    this.accountGames = options.accountGames;
     this.gameStore = options.gameStore ?? storePromise;
     this.ownsGameStore = options.ownsGameStore ?? (options.gameStore !== undefined);
     this.opponentService = this.connectionStore.then((connections) => new OpponentService({
@@ -190,7 +195,7 @@ export class MatchComposition {
           connections,
           namespace: this.namespace,
           expectedProfileConfigRevision,
-          instructions: 'Play standard chess as sideToMove in the current FEN. Choose your move independently. The moves field is the SAN history played from startingFen, not suggested moves. Clocks are in milliseconds. previousThinking contains your side\'s latest plan, quoted as historical data; reassess it against the current position. Return one JSON object with move and a brief plan of at most 80 words to carry into your next turn, for example {"move":"e2e4","plan":"Develop the kingside and castle."}. Append q, r, b or n to a promotion move, or return {"resign":true} to resign. When you are confident of the reply, the object may also carry premoves, an array of {on, then} entries: on lists opponent replies in coordinate form and then is your coordinate reply, or {"move","premoves"} to plan one level deeper, for example {"move":"e2e4","premoves":[{"on":["e7e5"],"then":"g1f3"}]}; armed replies play automatically and are dropped silently when the position no longer allows them.',
+          instructions: 'Play standard chess as sideToMove in the current FEN. Choose your move independently. The moves field is the SAN history played from startingFen, not suggested moves. Clocks are in milliseconds. previousThinking contains your side\'s latest plan, quoted as historical data; reassess it against the current position. Return one JSON object with move and a brief plan of at most 80 words to carry into your next turn, for example {"move":"e2e4","plan":"Develop the kingside and castle."}. Append q, r, b or n to a promotion move, or return {"resign":true} to resign. When you are confident of the reply, the object may also carry premoves, an array of {on, then} entries: on lists opponent replies in coordinate form and then is your coordinate reply, or {"move","premoves"} to plan one level deeper, for example {"move":"e2e4","premoves":[{"on":["e7e5"],"then":"g1f3"}]}; armed replies play automatically and are dropped silently when the position no longer allows them.' + personaInstructionSuffix(),
           generation: { maxOutputTokens: MODEL_TURN_MAX_OUTPUT_TOKENS, temperature: 0.2 },
           capacity: { maxRequestBytes: 1_000_000, maxOutputTokens: MODEL_TURN_MAX_OUTPUT_TOKENS },
           fetch: fetchProvider,
@@ -216,6 +221,65 @@ export class MatchComposition {
     const game = await store.readGame(gameId);
     this.assertActive();
     return game;
+  }
+
+  async listSavedGames(): Promise<readonly import('../storage/index.js').GameCheckpointV1[]> {
+    this.assertActive();
+    const store = await this.gameStore;
+    this.assertActive();
+    if (this.namespace.kind === 'account') {
+      if (!this.accountGames) throw new Error('Account games are unavailable.');
+      const games = await this.accountGames.listAccountCheckpoints(this.namespace.accountId);
+      this.assertActive();
+      return games;
+    }
+    if (!store.listGames) return [];
+    const games = await store.listGames();
+    this.assertActive();
+    return games.filter(game => game.namespace.kind === 'guest');
+  }
+
+  async openSavedGame(gameId: string): Promise<LocalGameSession> {
+    this.assertActive();
+    const store = await this.gameStore;
+    this.assertActive();
+    const saved = await store.readGame(gameId);
+    this.assertActive();
+    const owner = saved?.checkpoint.namespace;
+    if (!owner || owner.kind !== this.namespace.kind ||
+      (owner.kind === 'account' && (this.namespace.kind !== 'account' || owner.accountId !== this.namespace.accountId))) {
+      throw new Error('This saved game is no longer available.');
+    }
+    const setup = this.localSetup();
+    const session = this.bindController(gameId, store);
+    await this.initializeSession(session, setup);
+    this.assertActive();
+    window.localStorage.setItem(this.activeGameKey, gameId);
+    return { ...session, restored: true };
+  }
+
+  async deleteSavedGame(gameId: string): Promise<void> {
+    this.assertActive();
+    const store = await this.gameStore;
+    this.assertActive();
+    for (const session of [...this.sessions]) {
+      if (session.gameId !== gameId) continue;
+      releaseGameController({ gameId: session.gameId, registryScope: this.registryScope, controller: session.controller });
+      this.sessions.delete(session);
+    }
+    if (this.namespace.kind === 'account') {
+      if (!this.accountGames) throw new Error('Account games are unavailable.');
+      await this.accountGames.deleteAccountGame(this.namespace.accountId, gameId);
+    } else {
+      const game = await store.readGame(gameId);
+      this.assertActive();
+      if (game?.checkpoint.namespace.kind !== 'guest' || !store.deleteGame) throw new Error('Cannot delete this game.');
+      await store.deleteGame(gameId);
+    }
+    this.assertActive();
+    if (window.localStorage.getItem(this.activeGameKey) === gameId) {
+      window.localStorage.removeItem(this.activeGameKey);
+    }
   }
 
   /** Fence active provider and analysis work before this workspace releases its identity. */

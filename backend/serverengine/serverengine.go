@@ -73,6 +73,11 @@ type Mover interface {
 	BestMove(ctx context.Context, fen string, think time.Duration) (string, error)
 }
 
+// EloMover is an optional Mover extension that supports target Elo limits.
+type EloMover interface {
+	BestMoveWithElo(ctx context.Context, fen string, think time.Duration, elo int) (string, error)
+}
+
 // SeatRef names one server engine seat of an active match.
 type SeatRef struct {
 	MatchID string
@@ -153,9 +158,19 @@ func New(options Options) (*Service, error) {
 // The think time is part of the identifier, so a restarted server plays the
 // seat at the same strength without another table.
 func ParticipantID(think time.Duration) (string, error) {
+	return ParticipantIDWithElo(think, 0)
+}
+
+// ParticipantIDWithElo encodes both think time and an optional target Elo into
+// the server engine participant identifier.
+func ParticipantIDWithElo(think time.Duration, elo int) (string, error) {
 	var raw [8]byte
 	if _, err := rand.Read(raw[:]); err != nil {
 		return "", err
+	}
+	clampedElo := engine.ClampElo(elo)
+	if clampedElo > 0 {
+		return fmt.Sprintf("%s%d@%d:%s", ParticipantPrefix, engine.ClampThink(think).Milliseconds(), clampedElo, hex.EncodeToString(raw[:])), nil
 	}
 	return fmt.Sprintf("%s%d:%s", ParticipantPrefix, engine.ClampThink(think).Milliseconds(), hex.EncodeToString(raw[:])), nil
 }
@@ -166,10 +181,11 @@ func ThinkOf(ownerID string) (time.Duration, bool) {
 	if !ok {
 		return 0, false
 	}
-	ms, _, ok := strings.Cut(rest, ":")
+	msPart, _, ok := strings.Cut(rest, ":")
 	if !ok {
 		return 0, false
 	}
+	ms, _, _ := strings.Cut(msPart, "@")
 	value, err := strconv.ParseInt(ms, 10, 64)
 	if err != nil {
 		return 0, false
@@ -177,9 +193,35 @@ func ThinkOf(ownerID string) (time.Duration, bool) {
 	return engine.ClampThink(time.Duration(value) * time.Millisecond), true
 }
 
+// EloOf reads an optional target Elo from a server engine identifier.
+func EloOf(ownerID string) int {
+	rest, ok := strings.CutPrefix(ownerID, ParticipantPrefix)
+	if !ok {
+		return 0
+	}
+	msPart, _, ok := strings.Cut(rest, ":")
+	if !ok {
+		return 0
+	}
+	_, eloText, hasElo := strings.Cut(msPart, "@")
+	if !hasElo {
+		return 0
+	}
+	value, err := strconv.Atoi(eloText)
+	if err != nil {
+		return 0
+	}
+	return engine.ClampElo(value)
+}
+
 // Seat returns the create seat of a new server engine seat.
 func Seat(think time.Duration) (online.CreateSeat, error) {
-	id, err := ParticipantID(think)
+	return SeatWithElo(think, 0)
+}
+
+// SeatWithElo returns a server engine seat configured with an optional target Elo.
+func SeatWithElo(think time.Duration, elo int) (online.CreateSeat, error) {
+	id, err := ParticipantIDWithElo(think, elo)
 	if err != nil {
 		return online.CreateSeat{}, err
 	}
@@ -201,6 +243,8 @@ type MatchRequest struct {
 	EngineSeat  online.Seat
 	TimeControl online.TimeControl
 	Think       time.Duration
+	// Elo optionally limits Stockfish strength (800..3190); 0 means full strength.
+	Elo int
 	// StartingFEN defaults to the standard position.
 	StartingFEN string
 	// Import is the optional imported opening that led to StartingFEN. It is
@@ -218,7 +262,7 @@ func (s *Service) CreateMatch(ctx context.Context, request MatchRequest) (online
 	if request.EngineSeat != online.SeatWhite && request.EngineSeat != online.SeatBlack {
 		return online.Match{}, fmt.Errorf("%w: engine seat", online.ErrInvalidArgument)
 	}
-	engineSeat, err := Seat(request.Think)
+	engineSeat, err := SeatWithElo(request.Think, request.Elo)
 	if err != nil {
 		return online.Match{}, err
 	}
@@ -378,7 +422,16 @@ func (s *Service) Play(ctx context.Context, ref SeatRef) error {
 	if err != nil {
 		return err
 	}
-	move, err := s.options.Mover.BestMove(ctx, match.PositionFEN, think)
+	var move string
+	if elo := EloOf(ref.OwnerID); elo > 0 {
+		if eloMover, ok := s.options.Mover.(EloMover); ok {
+			move, err = eloMover.BestMoveWithElo(ctx, match.PositionFEN, think, elo)
+		} else {
+			move, err = s.options.Mover.BestMove(ctx, match.PositionFEN, think)
+		}
+	} else {
+		move, err = s.options.Mover.BestMove(ctx, match.PositionFEN, think)
+	}
 	if err != nil {
 		return err
 	}

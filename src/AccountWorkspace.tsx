@@ -370,6 +370,7 @@ export function AccountWorkspace(initialView: WorkspaceView) {
       composition = new MatchComposition({
         namespace: { kind: 'account', accountId },
         registryScope: JSON.stringify({ namespace: { kind: 'account', accountId }, databaseName }),
+        accountGames: repositories,
         gameStore: openGameStore({ databaseName, syncConfigured: true }),
         connectionStore: guestView.composition.connectionStore,
       });
@@ -378,8 +379,11 @@ export function AccountWorkspace(initialView: WorkspaceView) {
     return composition;
   }
 
-  async function openAccountGame(gameId?: string) {
-    if (!identity) return;
+  async function openAccountGame(gameId?: string, fromLibrary = false) {
+    if (!identity) {
+      if (fromLibrary) throw new Error('Sign in to open this game.');
+      return;
+    }
     const owner = identity.accountId;
     const generation = identityGeneration.current;
     setBusy(true);
@@ -394,8 +398,7 @@ export function AccountWorkspace(initialView: WorkspaceView) {
         throw new Error('This game has an unfinished cloud takeover. Use Sync game to finish recovery before opening it.');
       }
       const composition = await compositionFor(owner, generation, selectedId);
-      if (gameId) window.localStorage.setItem(`kamkmchess.active-game.v1:account:${encodeURIComponent(owner)}`, gameId);
-      const initialSession = await composition.openActiveGame();
+      const initialSession = gameId ? await composition.openSavedGame(gameId) : await composition.openActiveGame();
       const initialSnapshot = await initialSession.controller.reconcile();
       if (accountSession.current?.identity?.accountId !== owner || identityGeneration.current !== generation) return;
       await releaseAccountCompositions(composition);
@@ -403,7 +406,10 @@ export function AccountWorkspace(initialView: WorkspaceView) {
       activeView.current = { composition, initialSession, initialSnapshot };
       setView({ composition, initialSession, initialSnapshot });
       setMessage('Account game opened. AI connections must be configured separately for this account.');
-    } catch (error) { if (identityGeneration.current === generation) setMessage(errorText(error)); }
+    } catch (error) {
+      if (fromLibrary) throw error;
+      if (identityGeneration.current === generation) setMessage(errorText(error));
+    }
     finally { setBusy(false); }
   }
 
@@ -501,7 +507,7 @@ export function AccountWorkspace(initialView: WorkspaceView) {
         {message && <p role="status">{busy ? 'Syncing…' : message.startsWith('Complete game') ? 'Synced.' : message.startsWith('Cloud history') ? 'Sync conflict. Choose continuation.' : message.startsWith('Account game opened') || message.startsWith('Guest workspace opened') || message.startsWith('The accepted cloud game') ? 'Opened.' : 'Sync failed. Retry.'}</p>}
       </>}
     </section>}
-    <div hidden={accountPage !== null}><App key={JSON.stringify([view.composition.registryScope, view.initialSession.gameId])} {...view} onOpenAccount={() => setAccountPage('account')} online={accountOnline ?? guestOnline} onOpenProfile={() => setAccountPage('profile')} profileClient={profileClient} {...(signIn ? { onSignIn: signIn } : {})} onlineResolveNamespace={resolveNamespace} onlineConnectionStore={guestView.composition.connectionStore} accountIdentity={identity?.accountId ?? null} /></div>
+    <div hidden={accountPage !== null}><App onOpenAccountGame={gameId => openAccountGame(gameId, true)} key={JSON.stringify([view.composition.registryScope, view.initialSession.gameId])} {...view} onOpenAccount={() => setAccountPage('account')} online={accountOnline ?? guestOnline} onOpenProfile={() => setAccountPage('profile')} profileClient={profileClient} {...(signIn ? { onSignIn: signIn } : {})} onlineResolveNamespace={resolveNamespace} onlineConnectionStore={guestView.composition.connectionStore} accountIdentity={identity?.accountId ?? null} /></div>
   </>;
 }
 

@@ -174,6 +174,8 @@ test('the review cursor holds an earlier position while the live game moves on',
     // The inviter opens the game and the invitee answers the opening reply.
     await playMove(inviterPage, 'e2', 'e4');
     await expect(inviterPage.getByRole('table', { name: 'Committed moves' }).getByRole('button')).toHaveText(['e4'], { timeout: 15_000 });
+    // The invitee answers once its own board shows the first move.
+    await expect(inviteePage.getByRole('table', { name: 'Committed moves' }).getByRole('button')).toHaveText(['e4'], { timeout: 15_000 });
     await playMove(inviteePage, 'e7', 'e5', true);
     await expect(inviteePage.getByRole('table', { name: 'Committed moves' }).getByRole('button')).toHaveText(['e4', 'e5'], { timeout: 15_000 });
 
@@ -183,6 +185,7 @@ test('the review cursor holds an earlier position while the live game moves on',
     await expect(inviteePage.getByRole('complementary', { name: 'Online moves' }).getByRole('button', { name: 'View move 2: e5' })).not.toHaveAttribute('aria-current', 'step');
 
     // The live game moves on. The review of the invitee holds its position.
+    await expect(inviterPage.getByRole('table', { name: 'Committed moves' }).getByRole('button')).toHaveText(['e4', 'e5'], { timeout: 15_000 });
     await playMove(inviterPage, 'g1', 'f3');
     await expect(inviterPage.getByRole('table', { name: 'Committed moves' }).getByRole('button')).toHaveText(['e4', 'e5', 'Nf3'], { timeout: 20_000 });
     await expect(inviteePage.getByRole('complementary', { name: 'Online moves' }).getByRole('button', { name: 'View move 1: e4' })).toHaveAttribute('aria-current', 'step');
@@ -233,7 +236,8 @@ test('the first move and the opening reply are playable in the real service', as
     // The accepted move reaches the move list of the inviter.
     await expect(inviterPage.getByRole('table', { name: 'Committed moves' }).getByRole('button')).toHaveText(['e4'], { timeout: 15_000 });
     // The other side answers the opening reply. It holds the black seat, so
-    // its board is flipped.
+    // its board is flipped, and it answers once its board shows the move.
+    await expect(inviteePage.getByRole('table', { name: 'Committed moves' }).getByRole('button')).toHaveText(['e4'], { timeout: 15_000 });
     const replyFrom = await point(inviteePage, 'e7', true);
     const replyTo = await point(inviteePage, 'e5', true);
     await inviteePage.mouse.click(replyFrom.x, replyFrom.y);

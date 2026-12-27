@@ -130,6 +130,8 @@ type OnlineConfig struct {
 	// an agent plays the server engine. It is off by default and needs the
 	// server engine.
 	MCPEnabled bool
+	// MCPMaxSessions bounds the concurrent connected MCP agent sessions.
+	MCPMaxSessions int
 	// MCPMaxActiveGames bounds the unfinished agent games.
 	MCPMaxActiveGames int
 	// MCPStartsPerHour bounds the games one client address may start.
@@ -183,6 +185,7 @@ func Load(getenv func(string) string) (Config, error) {
 			ServerEngineSlots:         positiveInt(getenv, "ONLINE_SERVER_ENGINE_SLOTS", DefaultServerEngineSlots),
 			ServerEngineSweepInterval: duration(getenv, "ONLINE_SERVER_ENGINE_SWEEP_INTERVAL", DefaultServerEngineSweepInterval),
 			MCPEnabled:                flag(getenv, "ONLINE_MCP_ENABLED"),
+			MCPMaxSessions:            positiveInt(getenv, "ONLINE_MCP_MAX_SESSIONS", DefaultMCPMaxSessions),
 			MCPMaxActiveGames:         positiveInt(getenv, "ONLINE_MCP_MAX_ACTIVE_GAMES", DefaultMCPMaxActiveGames),
 			MCPStartsPerHour:          positiveInt(getenv, "ONLINE_MCP_STARTS_PER_HOUR", DefaultMCPStartsPerHour),
 			MCPTrustProxy:             flag(getenv, "ONLINE_MCP_TRUST_PROXY"),
@@ -444,6 +447,7 @@ func Open(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 				ActiveGames:    mcpserver.PostgresActiveGames(pool),
 				AllowedOrigins: cfg.Clerk.AllowedOrigins,
 				TrustProxy:     cfg.Online.MCPTrustProxy,
+				MaxSessions:    cfg.Online.MCPMaxSessions,
 				MaxActiveGames: cfg.Online.MCPMaxActiveGames,
 				StartsPerHour:  cfg.Online.MCPStartsPerHour,
 			})
@@ -452,9 +456,12 @@ func Open(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 			}
 			engineSeats.SetReadiness(endpoint.PlayersReady)
 			root.Handle("/v1/mcp", endpoint)
+			root.Handle("/v1/mcp/reviews", endpoint)
+			root.Handle("/v1/mcp/reviews/", endpoint)
 			if cfg.Online.AgentBoardsEnabled {
 				root.Handle("/v1/public/agent-boards", httpapi.CORS(cfg.Clerk.AllowedOrigins, agentboards.Handler(agentGames, 30*time.Second)))
 				root.Handle("/v1/public/agent-games", httpapi.CORS(cfg.Clerk.AllowedOrigins, agentboards.ReportHandler(agentGames, cfg.Online.MCPStartsPerHour, time.Hour, cfg.Online.MCPTrustProxy)))
+				root.Handle("/v1/public/live-games", httpapi.CORS(cfg.Clerk.AllowedOrigins, agentboards.LiveGamesHandler(agentGames, 5*time.Second)))
 			}
 		}
 	}

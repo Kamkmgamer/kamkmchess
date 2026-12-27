@@ -3,7 +3,7 @@
 .recap-heading h2 { outline: none; }
 .recap-layout { display: grid; grid-template-columns: minmax(240px, 432px) minmax(240px, 320px); gap: 48px; align-items: start; justify-content: center; }
 .recap-stage { overflow: hidden; background: var(--soft); border: 1px solid var(--edge); border-radius: 12px; }
-.recap-canvas { display: block; width: 100%; height: auto; aspect-ratio: 9 / 16; }
+.recap-canvas { display: block; width: 100%; height: auto; }
 .recap-waiting { aspect-ratio: 9 / 16; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; color: var(--dim); }
 .recap-board-mark { width: 72px; height: 72px; background: conic-gradient(var(--board-dark) 25%, var(--board-light) 0 50%, var(--board-dark) 0 75%, var(--board-light) 0); background-size: 50% 50%; }
 .recap-controls { display: grid; gap: 24px; padding-top: 4px; min-width: 0; }

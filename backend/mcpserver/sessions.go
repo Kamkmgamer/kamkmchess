@@ -29,6 +29,10 @@ type session struct {
 	// plan is the agent's last plan. It is handed back on its next turn,
 	// the same way the page carries a model's plan.
 	plan string
+	// reviewID links this MCP session to a collaborative game review session.
+	reviewID           string
+	coachName          string
+	lastReviewRevision int64
 }
 
 // Readiness metadata is owned by the store lock, independently of sess.mu.

@@ -7,8 +7,9 @@ import type { RecapMode, RecapRange } from '../recap/timeline.js';
 import { scheduleMusic } from '../recap/music.js';
 import { exportRecap } from '../video/export.js';
 import type { ExportProgress, ExportResult } from '../video/export.js';
-import { prepareRenderAssets, renderFrame, VIDEO_HEIGHT, VIDEO_WIDTH } from '../video/render.js';
-import type { RenderAssets } from '../video/render.js';
+import { resolveThemeGradeColors } from '../review/grade-theme.js';
+import { prepareRenderAssets, RECAP_ASPECTS, renderFrame } from '../video/render.js';
+import type { RecapAspect, RenderAssets } from '../video/render.js';
 import type { BoardStyle } from './board-style.js';
 import type { PieceStyle } from './piece-style.js';
 import { IconButton } from './Icon.js';
@@ -20,6 +21,7 @@ export interface RecapInput {
   readonly pieceStyle: PieceStyle;
   readonly orientation: 'white' | 'black';
   readonly initialView?: 'review' | 'video';
+  readonly movePlans?: ReadonlyMap<number, string> | null;
   /** The moves the video starts with, as inclusive zero-based indices; the whole game when absent. */
   readonly range?: RecapRange;
 }
@@ -45,6 +47,8 @@ export default function RecapPage({ input, onClose }: { readonly input: RecapInp
   // Review only as far as the range needs; a longer range resumes from the saved positions.
   const [reviewThrough, setReviewThrough] = useState(() => initialRange(input).to + 1);
   const [mode, setMode] = useState<RecapMode>(() => { const chosen = initialRange(input); return chosen.to - chosen.from + 1 > 70 ? 'highlights' : 'replay'; });
+  const [aspect, setAspect] = useState<RecapAspect>('vertical');
+  const [showPlans, setShowPlans] = useState(false);
   const [fast, setFast] = useState(false);
   const [playerNames, setPlayerNames] = useState(input.replay.players);
   const [orientation, setOrientation] = useState(input.orientation);
@@ -53,6 +57,7 @@ export default function RecapPage({ input, onClose }: { readonly input: RecapInp
   const [playing, setPlaying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [download, setDownload] = useState<{ url: string; name: string; blob: Blob } | null>(null);
+  const [gradeColors, setGradeColors] = useState(resolveThemeGradeColors);
   const canvas = useRef<HTMLCanvasElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const cursor = useRef(0);
@@ -96,9 +101,22 @@ export default function RecapPage({ input, onClose }: { readonly input: RecapInp
     return () => controller.abort();
   }, [input, attempt, fast, reviewThrough]);
 
+  const dims = RECAP_ASPECTS[aspect];
+  const renderOptions = useMemo(() => ({
+    aspect,
+    gradeColors,
+    movePlans: showPlans ? (input.movePlans ?? null) : null,
+  }), [aspect, gradeColors, showPlans, input.movePlans]);
+
   useEffect(() => {
-    if (!playing && timeline && assets && canvas.current) renderFrame(canvas.current, timeline, time, assets, orientation);
-  }, [timeline, assets, time, orientation, playing]);
+    const observer = new MutationObserver(() => setGradeColors(resolveThemeGradeColors()));
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-appearance'] });
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!playing && timeline && assets && canvas.current) renderFrame(canvas.current, timeline, time, assets, orientation, renderOptions);
+  }, [timeline, assets, time, orientation, playing, renderOptions]);
 
   useEffect(() => {
     if (!playing || !timeline || !assets) return;
@@ -112,7 +130,7 @@ export default function RecapPage({ input, onClose }: { readonly input: RecapInp
       const elapsed = context ? Math.max(0, context.currentTime - audioStart) : (performance.now() - began) / 1000;
       const next = Math.min(timeline.duration, offset + elapsed);
       cursor.current = next;
-      if (canvas.current) renderFrame(canvas.current, timeline, next, assets, orientation);
+      if (canvas.current) renderFrame(canvas.current, timeline, next, assets, orientation, renderOptions);
       setTime(next);
       if (next >= timeline.duration) setPlaying(false);
       else frame = requestAnimationFrame(draw);
@@ -125,7 +143,7 @@ export default function RecapPage({ input, onClose }: { readonly input: RecapInp
       void context?.close().catch(() => undefined);
       if (audio.current === context) audio.current = null;
     };
-  }, [playing, timeline, assets, orientation, volume]);
+  }, [playing, timeline, assets, orientation, volume, renderOptions]);
 
   function clearDownload(): void {
     if (downloadUrl.current) URL.revokeObjectURL(downloadUrl.current);
@@ -150,7 +168,7 @@ export default function RecapPage({ input, onClose }: { readonly input: RecapInp
     const controller = new AbortController(); job.current = controller;
     try {
       const result = await exportRecap(timeline, assets, orientation, volume, controller.signal,
-        value => { if (!controller.signal.aborted) setExportProgress(value); });
+        value => { if (!controller.signal.aborted) setExportProgress(value); }, renderOptions);
       if (controller.signal.aborted || !alive.current) { await result.release(); return; }
       exported.current = result;
       const url = URL.createObjectURL(result.blob); downloadUrl.current = url;
@@ -191,7 +209,7 @@ export default function RecapPage({ input, onClose }: { readonly input: RecapInp
     <div className="panel-heading recap-heading"><h2 ref={heading} tabIndex={-1}>Game video</h2><IconButton icon="close" label="Close video" onClick={onClose} /></div>
     <div className="recap-layout">
       <div className="recap-stage" aria-busy={busy}>
-        {assets && timeline ? <canvas ref={canvas} width={VIDEO_WIDTH} height={VIDEO_HEIGHT} className="recap-canvas"
+        {assets && timeline ? <canvas ref={canvas} width={dims.width} height={dims.height} className="recap-canvas"
           role="img" aria-label={activeScene?.move ? `${activeScene.move.label}. ${activeScene.caption}. ${activeScene.move.explanation}` : activeScene?.caption ?? 'Game recap'} />
           : <div className="recap-waiting"><div className="recap-board-mark" aria-hidden="true" /><p>{phase === 'stopped' ? 'Review paused' : phase === 'error' ? 'Review unavailable' : 'Reviewing your game'}</p></div>}
       </div>
@@ -230,6 +248,14 @@ export default function RecapPage({ input, onClose }: { readonly input: RecapInp
               {input.replay.moves.map((move, index) => <option key={index} value={index} disabled={index < range.from}>{move.label}</option>)}
             </select></label>
           </fieldset>}
+          <fieldset className="recap-mode" disabled={busy}><legend>Format</legend>
+            {(['vertical', 'square', 'landscape'] as const).map(choice => (
+              <label key={choice}><input type="radio" name="recap-aspect" checked={aspect === choice} onChange={() => { setPlaying(false); clearDownload(); setAspect(choice); }} />{RECAP_ASPECTS[choice].label}</label>
+            ))}
+          </fieldset>
+          {input.movePlans && input.movePlans.size > 0 && (
+            <label className="recap-mode"><input type="checkbox" disabled={busy} checked={showPlans} onChange={e => { setPlaying(false); clearDownload(); setShowPlans(e.target.checked); }} />Show AI plan quotes</label>
+          )}
           <label className="recap-volume">Music<input type="range" min={0} max={1} step={0.05} value={volume} aria-label="Music volume" aria-valuetext={volume === 0 ? 'Muted' : `${Math.round(volume * 100)}%`} disabled={busy}
             onChange={event => { setPlaying(false); clearDownload(); setVolume(Number(event.target.value)); }} /></label>
           <div className="recap-export-actions">

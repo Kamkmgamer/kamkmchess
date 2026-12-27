@@ -91,6 +91,11 @@ describe('IndexedDB account game repository', () => {
     await continuation.importGameArchive({ format: 'kamkmchess.game-archive', schemaVersion: 1, exportedAtMs: 2, checkpoint: additionalGame, events: [], chunks: [] }, []);
     continuation.close();
     expect(await repo.resolveActiveGameDatabaseName(accountId, additionalGame.gameId)).toBe(adopted.databaseName);
+    const library = await repo.listAccountCheckpoints(accountId);
+    expect(library.filter(game => game.gameId === accepted.gameId)).toMatchObject([{ ownershipEpoch: 4 }]);
+    expect(library.some(game => game.gameId === additionalGame.gameId)).toBe(true);
+    await repo.deleteAccountGame(accountId, accepted.gameId);
+    expect((await repo.listAccountCheckpoints(accountId)).map(game => game.gameId)).toEqual([additionalGame.gameId]);
     expect((await repo.listAccountGames(accountId)).map((game) => game.gameId)).toContain(additionalGame.gameId);
     repo.close();
   });

@@ -8,6 +8,7 @@ import type { Square } from '../rules/index.js';
 import { coordinateMove, importedPosition } from '../import/setup.js';
 import type { SetupImport } from '../import/setup.js';
 export type { SetupImport } from '../import/setup.js';
+import { POSITION_PRESETS, randomChess960 } from '../rules/chess960.js';
 import { startClassifiedLocalGame } from './board-input.js';
 import { editorSideToMove, positionSetupError, readEditorPieces, setPositionCastlingRight, setPositionEnPassantSquare, setPositionSideToMove } from './position-editor.js';
 import { PositionEditorBoard } from './PositionEditorBoard.js';
@@ -43,6 +44,15 @@ interface NewGameSetupProps {
 }
 const STANDARD_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const EN_PASSANT_SQUARES = ['-', ...'abcdefgh'.split('').flatMap(file => [`${file}3`, `${file}6`])];
+const TIME_PRESETS: readonly { readonly label: string; readonly ariaLabel: string; readonly minutes: number; readonly increment: number }[] = [
+  { label: '1+0', ariaLabel: '1 minute bullet', minutes: 1, increment: 0 },
+  { label: '3+2', ariaLabel: '3 plus 2 blitz', minutes: 3, increment: 2 },
+  { label: '5+3', ariaLabel: '5 plus 3 blitz', minutes: 5, increment: 3 },
+  { label: '10+0', ariaLabel: '10 minute rapid', minutes: 10, increment: 0 },
+  { label: '15+10', ariaLabel: '15 plus 10 rapid', minutes: 15, increment: 10 },
+  { label: '30+0', ariaLabel: '30 minute classical', minutes: 30, increment: 0 },
+  { label: '∞', ariaLabel: 'Long untimed clock (180+60)', minutes: 180, increment: 60 },
+];
 
 export function NewGameSetup({ composition, startingFen, imported: importRequest, draft, focus, onStarted }: NewGameSetupProps) {
   useEffect(() => {
@@ -163,6 +173,15 @@ export function NewGameSetup({ composition, startingFen, imported: importRequest
     {hasAgent && !Object.values(sideKinds).includes('ai') && <p className="game-mode-hint">You'll get invite links to share once the game starts.</p>}
     <form onSubmit={createNewGame} className="connection-form game-start-form">
       <fieldset className="game-time-options"><legend>Time control</legend>
+        <div className="time-presets" role="group" aria-label="Time control presets">
+          {TIME_PRESETS.map(preset => (
+            <button key={preset.label} type="button" className="time-preset" aria-label={preset.ariaLabel}
+              aria-pressed={setupMinutes === preset.minutes && setupIncrement === preset.increment}
+              onClick={() => { setSetupMinutes(preset.minutes); setSetupIncrement(preset.increment); }}>
+              {preset.label}
+            </button>
+          ))}
+        </div>
         <label>Minutes<input id="starting-minutes" aria-label="Starting minutes" type="number" inputMode="numeric" min="1" max="180" required value={setupMinutes} onChange={event => setSetupMinutes(Number(event.target.value))} /></label>
         <label>Increment (sec)<input aria-label="Increment seconds" type="number" inputMode="numeric" min="0" max="600" required value={setupIncrement} onChange={event => setSetupIncrement(Number(event.target.value))} /></label>
       </fieldset>
@@ -179,7 +198,12 @@ export function NewGameSetup({ composition, startingFen, imported: importRequest
               <fieldset className="editor-castling-rights"><legend>Castling rights</legend>{(['K', 'Q', 'k', 'q'] as const).map(right => <label key={right}><input type="checkbox" aria-label={`${right === 'K' || right === 'Q' ? 'White' : 'Black'} ${right === 'K' || right === 'k' ? 'king' : 'queen'}-side castling`} checked={(setupFen.split(/\s+/)[2] ?? '-').includes(right)} onChange={event => { try { setSetupFen(setPositionCastlingRight(setupFen || STANDARD_FEN, right, event.target.checked)); setSetupError(''); } catch (error) { setSetupError(positionSetupError(error)); } }} />{right === 'K' || right === 'k' ? 'King-side' : 'Queen-side'} ({right === 'K' || right === 'Q' ? 'White' : 'Black'})</label>)}</fieldset>
               <label>En passant<select aria-label="En passant target" value={setupFen.split(/\s+/)[3] ?? '-'} onChange={event => { try { setSetupFen(setPositionEnPassantSquare(setupFen || STANDARD_FEN, event.target.value as Square | '-')); setSetupError(''); } catch (error) { setSetupError(positionSetupError(error)); } }}>{EN_PASSANT_SQUARES.map(square => <option key={square} value={square}>{square === '-' ? 'None' : square}</option>)}</select></label>
               <div className="editor-position-actions"><button className="button quiet" type="button" onClick={() => { setSetupFen(STANDARD_FEN); setSetupError(''); }}>Starting position</button>
+                <button className="button quiet" type="button" onClick={() => { const pos = randomChess960(); setSetupFen(pos.fen); setSetupError(''); }}>Freestyle 960</button>
                 <button className="button quiet" type="button" onClick={() => { setSetupFen('8/8/8/8/8/8/8/8 w - - 0 1'); setSetupError(''); }}>Clear board</button></div>
+              <label>Odds &amp; studies<select aria-label="Position preset" defaultValue="" onChange={event => {
+                const preset = POSITION_PRESETS.find(item => item.id === event.target.value);
+                if (preset) { setSetupFen(preset.fen); setSetupError(''); }
+              }}><option value="">Choose preset…</option>{POSITION_PRESETS.map(preset => <option key={preset.id} value={preset.id}>{preset.label}</option>)}</select></label>
               <div className="position-editor-footer">{setupError && <p role="alert">{conciseError(new Error(setupError))}</p>}<button className="button primary" type="button" onClick={() => setEditorOpen(false)}>Done</button></div>
             </aside>
             <div className="editor-fen-field"><label htmlFor="editor-fen">FEN</label><div className="editor-fen-row"><textarea id="editor-fen" aria-label="Custom starting position (six-field FEN)" autoCapitalize="none" autoComplete="off" spellCheck={false} rows={2} value={setupFen} onChange={event => { setSetupFen(event.target.value); setSetupError(''); }} /><button className="button quiet" type="button" onClick={() => { if (navigator.clipboard) void navigator.clipboard.writeText(setupFen).catch(() => setSetupError('Select the FEN and copy it manually.')); else setSetupError('Select the FEN and copy it manually.'); }}>Copy</button></div></div>
