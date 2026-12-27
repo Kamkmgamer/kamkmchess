@@ -121,9 +121,9 @@ export default function PuzzlesPage({ onClose, onAnalyzeFen }: PuzzlesPageProps)
   return (
     <section className="focus-page studio-page" aria-label="Puzzles trainer">
       <div className="panel-heading studio-heading">
-        <div>
-          <h2>Puzzles &amp; My Blunders</h2>
-          <p>{blunderCount > 0 ? `${blunderCount} personal blunder${blunderCount === 1 ? '' : 's'} + starter tactics` : 'Starter tactics · Save mistakes from Game Review to train your own blunders'} · Streak: {streak}</p>
+        <div className="studio-heading-copy">
+          <h2>Puzzles</h2>
+          <p>{blunderCount > 0 ? `${blunderCount} saved blunder${blunderCount === 1 ? '' : 's'} · ` : ''}Streak {streak}</p>
         </div>
         <IconButton icon="close" label="Close puzzles" onClick={onClose} />
       </div>
@@ -144,37 +144,45 @@ export default function PuzzlesPage({ onClose, onAnalyzeFen }: PuzzlesPageProps)
             />
           </div>
 
-          <div className="studio-side-panel">
-            <div className="studio-card">
-              <div className="studio-card-head">
+          <aside className="studio-inspector" aria-label="Puzzle details">
+            <div className="studio-section">
+              <div className="studio-section-head">
                 <h3>{active.title}</h3>
-                <span className="studio-muted">{active.sideToMove === 'white' ? 'White' : 'Black'} to move</span>
+                <span className="puzzle-turn-label">
+                  <span className={`puzzle-side-dot ${active.sideToMove}`} aria-hidden="true" />
+                  {active.sideToMove === 'white' ? 'White to move' : 'Black to move'}
+                </span>
               </div>
               {active.sourceGame && <p className="studio-muted">From {active.sourceGame}</p>}
-              <div className="puzzle-status" data-tone={status.tone} role="status">
+              <p className="puzzle-status" data-tone={status.tone} role="status">
                 {status.text || `Find the best move for ${active.sideToMove === 'white' ? 'White' : 'Black'}.`}
-              </div>
+              </p>
               <div className="studio-actions">
+                <button type="button" className="button primary" onClick={() => selectPuzzle((index + 1) % puzzles.length)}>Next puzzle</button>
                 {status.tone !== 'solved' && <button type="button" className="button secondary" onClick={() => setHint(true)}>Hint</button>}
                 {status.tone !== 'solved' && <button type="button" className="button quiet" onClick={showSolution}>Show solution</button>}
-                <button type="button" className="button primary" onClick={() => selectPuzzle((index + 1) % puzzles.length)}>Next puzzle</button>
                 {onAnalyzeFen && <button type="button" className="button quiet" onClick={() => onAnalyzeFen(active.fen)}>Analyze</button>}
                 {active.source === 'blunder' && <button type="button" className="button quiet" onClick={removeCustom}>Remove</button>}
               </div>
             </div>
 
-            <div className="studio-card">
-              <h3>Queue ({puzzles.length})</h3>
+            <div className="studio-section studio-section-flush">
+              <div className="studio-section-head">
+                <h3>Queue ({puzzles.length})</h3>
+              </div>
               <div className="puzzle-queue">
                 {puzzles.map((item, i) => (
                   <button key={item.id} type="button" className="puzzle-queue-item" aria-current={i === index ? 'true' : undefined} onClick={() => selectPuzzle(i)}>
-                    <span>{item.source === 'blunder' ? '★ ' : ''}{item.title}</span>
-                    <span className="studio-muted">{item.solvedCount > 0 ? `✓×${item.solvedCount}` : 'Due'}</span>
+                    <span className="puzzle-queue-title">
+                      <span>{item.title}</span>
+                      {item.source === 'blunder' && <span className="puzzle-queue-kind">Blunder</span>}
+                    </span>
+                    <span className="puzzle-queue-meta">{item.solvedCount > 0 ? `Solved ×${item.solvedCount}` : 'Due'}</span>
                   </button>
                 ))}
               </div>
             </div>
-          </div>
+          </aside>
         </div>
       )}
     </section>

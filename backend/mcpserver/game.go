@@ -107,10 +107,53 @@ type Options struct {
 
 // Server is the remote MCP endpoint.
 type Server struct {
-	options  Options
-	sessions *sessionStore
-	starts   *ratelimit.Limiter
-	premoves *premoveRegistry
+	options       Options
+	reviewOnly    bool
+	sessions      *sessionStore
+	starts        *ratelimit.Limiter
+	reviewCreates *ratelimit.Limiter
+	premoves      *premoveRegistry
+	reviews       *reviewStore
+}
+
+// ReviewServerOptions configures a standalone review-only MCP endpoint
+// that needs no Postgres database or server engine.
+type ReviewServerOptions struct {
+	PageOrigin     string
+	AllowedOrigins []string
+	TrustProxy     bool
+	MaxSessions    int
+	ReviewsPerHour int
+	Now            func() time.Time
+}
+
+// NewReviewOnly returns an MCP endpoint serving only collaborative game review
+// tools and the /v1/mcp/reviews browser API.
+func NewReviewOnly(options ReviewServerOptions) *Server {
+	if options.MaxSessions <= 0 {
+		options.MaxSessions = 500
+	}
+	if options.ReviewsPerHour <= 0 {
+		options.ReviewsPerHour = 60
+	}
+	if options.Now == nil {
+		options.Now = time.Now
+	}
+	return &Server{
+		options: Options{
+			PageOrigin:     options.PageOrigin,
+			AllowedOrigins: options.AllowedOrigins,
+			TrustProxy:     options.TrustProxy,
+			MaxSessions:    options.MaxSessions,
+			MoveWait:       25 * time.Second,
+			Poll:           250 * time.Millisecond,
+			Now:            options.Now,
+		},
+		reviewOnly:    true,
+		sessions:      newSessionStore(options.MaxSessions, 2*time.Hour, options.Now),
+		reviewCreates: ratelimit.New(options.ReviewsPerHour, time.Hour, options.Now),
+		reviews:       newReviewStore(maxReviewSessions, reviewIdleTTL, options.Now),
+	}
 }
 
 // New returns the endpoint. Every dependency is required.
@@ -137,10 +180,12 @@ func New(options Options) (*Server, error) {
 		options.Now = time.Now
 	}
 	return &Server{
-		options:  options,
-		sessions: newSessionStore(options.MaxSessions, 2*time.Hour, options.Now),
-		starts:   ratelimit.New(options.StartsPerHour, time.Hour, options.Now),
-		premoves: newPremoveRegistry(),
+		options:       options,
+		sessions:      newSessionStore(options.MaxSessions, 2*time.Hour, options.Now),
+		starts:        ratelimit.New(options.StartsPerHour, time.Hour, options.Now),
+		reviewCreates: ratelimit.New(max(30, options.StartsPerHour), time.Hour, options.Now),
+		premoves:      newPremoveRegistry(),
+		reviews:       newReviewStore(maxReviewSessions, reviewIdleTTL, options.Now),
 	}, nil
 }
 
@@ -154,8 +199,8 @@ const credentialOrigin = "mcp"
 const credentialTTL = 26 * time.Hour
 
 // Instructions is what the server tells a client at initialize.
-const Instructions = "Play chess through MCP only. Call get_rules first. Start with start_game or join an invitation with join_seat. " +
-	"Share watch_url immediately; keep resume tokens private. Choose moves yourself without engines or analysis tools."
+const Instructions = "Play chess or coach live game reviews through MCP. For gameplay, call get_rules first and start with start_game or join_seat. " +
+	"For live game review coaching, call join_review with the player's review_token, guide them with focus_move (arrows/highlights/comments) and comment_review, and listen with wait_for_player."
 
 var rules = map[string]any{
 	"summary":      "Standard chess against Stockfish, a human or another agent on the kamkm chess server. Use MCP for every move and share watch_url with your human.",
@@ -214,6 +259,13 @@ func toolList() []map[string]any {
 	}
 }
 
+func (s *Server) tools() []map[string]any {
+	if s.reviewOnly {
+		return reviewToolList()
+	}
+	return append(toolList(), reviewToolList()...)
+}
+
 func (s *Server) call(ctx context.Context, sess *session, address, name string, args map[string]any) (any, error) {
 	if args == nil {
 		args = map[string]any{}
@@ -221,6 +273,23 @@ func (s *Server) call(ctx context.Context, sess *session, address, name string, 
 	// One call at a time per session keeps the game state simple.
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
+	switch name {
+	case "join_review":
+		return s.joinReview(ctx, sess, args)
+	case "get_review":
+		return s.getReview(ctx, sess, args)
+	case "focus_move":
+		return s.focusMove(ctx, sess, args)
+	case "comment_review":
+		return s.commentReview(ctx, sess, args)
+	case "wait_for_player":
+		return s.waitForPlayer(ctx, sess, args)
+	case "end_review":
+		return s.endReview(ctx, sess, args)
+	}
+	if s.reviewOnly {
+		return nil, errTool("this endpoint serves live game review tools only (join_review, get_review, focus_move, comment_review, wait_for_player, end_review)")
+	}
 	switch name {
 	case "get_rules":
 		return rules, nil

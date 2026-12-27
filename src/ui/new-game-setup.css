@@ -2,7 +2,40 @@
 .game-mode-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .game-opponent-options { display: grid; gap: 12px; min-width: 0; }
 .game-time-options { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; min-width: 0; padding: 0; margin: 0; border: 0; }
-.game-time-options legend { padding: 0; margin-bottom: 12px; font-weight: 600; }
+.game-time-options legend { padding: 0; margin-bottom: 10px; font-weight: 600; }
+.sidebar-game-setup .time-presets {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  border: 1px solid var(--edge-strong, var(--t3-border));
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--panel, var(--t3-surface));
+}
+.sidebar-game-setup .time-preset {
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 2px;
+  border: 0;
+  border-right: 1px solid var(--edge, var(--t3-border));
+  border-radius: 0;
+  background: transparent;
+  color: var(--t3-text-muted, var(--dim));
+  font: 500 12px/1 'Inter Tight', system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+.sidebar-game-setup .time-preset:last-child { border-right: 0; }
+.sidebar-game-setup .time-preset:hover:not([aria-pressed='true']) {
+  background: var(--soft, var(--t3-sidebar-row-hover));
+  color: var(--t3-text);
+}
+.sidebar-game-setup .time-preset[aria-pressed='true'] {
+  background: var(--t3-accent);
+  color: var(--t3-accent-foreground);
+  font-weight: 600;
+}
 .game-position-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .sidebar-game-setup .game-start-button { width: 100%; }
 .sidebar-game-setup *, .sidebar-game-setup *::before, .sidebar-game-setup *::after { box-sizing: border-box; }
@@ -22,7 +55,7 @@
 .right-game-sidebar .sidebar-game-setup .engine-fields .sr-label { font-size: 13px; gap: 6px; }
 .sidebar-game-setup .sr-label :is(input, select) { font-size: 14px; }
 .sidebar-game-setup .button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 8px 12px; border: 1px solid var(--edge-strong, var(--t3-border)); border-radius: 6px; background: var(--panel, var(--t3-sidebar-control-surface)); color: var(--t3-sidebar-foreground); font: inherit; cursor: pointer; }
-.sidebar-game-setup .button.primary { background: var(--t3-accent); color: var(--t3-accent-foreground); border-color: var(--t3-accent); }
+.sidebar-game-setup .button.primary { background: var(--t3-accent); color: var(--t3-accent-foreground); border-color: var(--t3-accent); box-shadow: none; }
 .sidebar-game-setup .button:hover { filter: brightness(.95); }
 .sidebar-game-setup .button:disabled { cursor: not-allowed; opacity: .5; }
 .sidebar-game-setup .icon-button { width: 44px; height: 44px; min-height: 44px; flex: 0 0 44px; padding: 0; }

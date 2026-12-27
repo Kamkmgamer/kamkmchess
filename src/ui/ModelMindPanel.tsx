@@ -34,23 +34,24 @@ export function ModelMindPanel({ journal, moves, rawText }: ModelMindPanelProps)
   }
 
   return (
-    <div className="archive-page">
-      <div className="studio-card-head" style={{ marginBottom: 14 }}>
-        <div className="button-row">
-          <button type="button" className={view === 'structured' ? 'button primary' : 'button quiet'} onClick={() => setView('structured')}>Model Mind</button>
-          <button type="button" className={view === 'raw' ? 'button primary' : 'button quiet'} onClick={() => setView('raw')}>Raw transcript</button>
+    <div className="archive-page mind-inspector">
+      <div className="mind-tabs-bar">
+        <div className="mind-tabs" role="tablist" aria-label="Archive view">
+          <button type="button" role="tab" className="mind-tab" aria-selected={view === 'structured'} onClick={() => setView('structured')}>Model Mind</button>
+          <button type="button" role="tab" className="mind-tab" aria-selected={view === 'raw'} onClick={() => setView('raw')}>Raw transcript</button>
         </div>
         {view === 'structured' && entries.some(e => e.discarded) && (
-          <label className="studio-muted">
-            <input type="checkbox" checked={showDiscarded} onChange={e => setShowDiscarded(e.target.checked)} /> Show undone turns
+          <label className="mind-toggle">
+            <input type="checkbox" checked={showDiscarded} onChange={e => setShowDiscarded(e.target.checked)} />
+            Show undone turns
           </label>
         )}
       </div>
 
       {view === 'raw' ? (
-        <pre className="archive-page">{rawText || 'No conversation yet.'}</pre>
+        <pre className="mind-raw-well">{rawText || 'No conversation yet.'}</pre>
       ) : (
-        <div style={{ display: 'grid', gap: 16 }}>
+        <>
           <div className="mind-summary">
             <div className="mind-stat"><span>AI turns</span><strong>{summary.turns}</strong></div>
             <div className="mind-stat"><span>Input tokens</span><strong>{formatTokens(summary.totalInputTokens)}{summary.totalCachedTokens > 0 ? ` (${formatTokens(summary.totalCachedTokens)} cached)` : ''}</strong></div>
@@ -66,11 +67,11 @@ export function ModelMindPanel({ journal, moves, rawText }: ModelMindPanelProps)
             {visible.map(entry => (
               <article key={entry.id} className="mind-entry" data-discarded={entry.discarded || undefined}>
                 <div className="mind-entry-head">
-                  <strong>
+                  <strong className="mind-entry-title">
                     {entry.ply !== null ? `#${entry.ply} ` : ''}
                     {entry.side === 'white' ? 'White' : entry.side === 'black' ? 'Black' : 'Model'}
                     {entry.moveSan ? ` · ${entry.moveSan}` : entry.moveUci ? ` · ${entry.moveUci}` : ''}
-                    {entry.discarded ? ' (undone)' : ''}
+                    {entry.discarded ? ' · Undone' : ''}
                   </strong>
                   <div className="mind-entry-meta">
                     {entry.model && <span>{entry.model}</span>}
@@ -91,7 +92,7 @@ export function ModelMindPanel({ journal, moves, rawText }: ModelMindPanelProps)
               </article>
             ))}
           </div>
-        </div>
+        </>
       )}
     </div>
   );

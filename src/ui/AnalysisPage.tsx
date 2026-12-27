@@ -171,10 +171,25 @@ export default function AnalysisPage({
     }
   };
 
+  const moveRows = useMemo(() => {
+    const rows: { number: number; white: AnalysisMove; whitePly: number; black?: AnalysisMove; blackPly?: number }[] = [];
+    for (let i = 0; i < moves.length; i += 2) {
+      const white = moves[i]!;
+      const black = moves[i + 1];
+      rows.push({
+        number: Math.floor(i / 2) + 1,
+        white,
+        whitePly: i + 1,
+        ...(black ? { black, blackPly: i + 2 } : {}),
+      });
+    }
+    return rows;
+  }, [moves]);
+
   return (
     <section className="focus-page studio-page" aria-label="Analysis board">
       <div className="panel-heading studio-heading">
-        <div>
+        <div className="studio-heading-copy">
           <h2 ref={headingRef} tabIndex={-1}>Analysis board</h2>
           <p>{opening ?? `${whiteLabel} vs ${blackLabel}`}</p>
         </div>
@@ -215,21 +230,21 @@ export default function AnalysisPage({
               </section>
             )}
           </div>
-          <div className="review-navigation" aria-label="Analysis navigation">
+          <div className="studio-nav with-eval-offset" aria-label="Analysis navigation">
             <IconButton icon="first" label="First position" disabled={ply === 0} onClick={() => setPly(0)} />
             <IconButton icon="back" label="Previous move" disabled={ply === 0} onClick={() => setPly(v => Math.max(0, v - 1))} />
-            <span>{ply} / {moves.length}</span>
+            <span className="studio-nav-counter">{ply} / {moves.length}</span>
             <IconButton icon="next" label="Next move" disabled={ply === moves.length} onClick={() => setPly(v => Math.min(moves.length, v + 1))} />
             <IconButton icon="last" label="Last move" disabled={ply === moves.length} onClick={() => setPly(moves.length)} />
             <IconButton icon="flip" label="Flip board" onClick={() => setOrientation(s => s === 'white' ? 'black' : 'white')} />
           </div>
         </div>
 
-        <div className="studio-side-panel">
-          <div className="studio-card">
-            <div className="studio-card-head">
+        <aside className="studio-inspector" aria-label="Engine and variations">
+          <div className="studio-section studio-section-flush">
+            <div className="studio-section-head">
               <h3>Stockfish lines</h3>
-              <div className="button-row">
+              <div className="studio-section-tools">
                 <select aria-label="Number of engine lines" value={multiPvCount} onChange={e => setMultiPvCount(Number(e.target.value))}>
                   <option value={1}>1 line</option>
                   <option value={2}>2 lines</option>
@@ -238,40 +253,60 @@ export default function AnalysisPage({
                 <button type="button" className="button quiet" onClick={() => setEngineOn(v => !v)}>{engineOn ? 'Pause' : 'Resume'}</button>
               </div>
             </div>
-            <p className="studio-muted">{engineOn ? engineStatus : 'Engine paused.'}</p>
-            <div className="multipv-list">
-              {engineOn && analysis?.lines.map(line => (
-                <button key={line.rank} type="button" className="multipv-row" onClick={() => { if (line.pvUci[0]) playUci(line.pvUci[0]); }}>
-                  <span className="multipv-score">{line.scoreLabel}</span>
-                  <span className="multipv-pv">{line.pvSan.join(' ') || line.pvUci.slice(0, 6).join(' ')}</span>
-                </button>
-              ))}
-              {engineOn && (!analysis || analysis.lines.length === 0) && <p className="studio-muted">Calculating top variations…</p>}
-            </div>
+            <p className="studio-muted studio-empty-pad">{engineOn ? engineStatus : 'Engine paused.'}</p>
+            {engineOn && analysis && analysis.lines.length > 0 && (
+              <div className="multipv-list">
+                {analysis.lines.map(line => (
+                  <button key={line.rank} type="button" className="multipv-row" onClick={() => { if (line.pvUci[0]) playUci(line.pvUci[0]); }}>
+                    <span className="multipv-score">{line.scoreLabel}</span>
+                    <span className="multipv-pv">{line.pvSan.join(' ') || line.pvUci.slice(0, 6).join(' ')}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
-          <div className="studio-card">
-            <div className="studio-card-head">
+          <div className="studio-section studio-section-flush">
+            <div className="studio-section-head">
               <h3>Variation moves</h3>
-              <div className="button-row">
+              <div className="studio-section-tools">
                 {moves !== initialMoves && (
-                  <button type="button" className="button quiet" onClick={() => { setMoves(initialMoves); setPly(initialMoves.length); }}>Reset line</button>
+                  <button type="button" className="button quiet" onClick={() => { setMoves(initialMoves); setPly(initialMoves.length); }}>Reset</button>
                 )}
                 {ply > 0 && (
                   <button type="button" className="button quiet" onClick={() => { setMoves(moves.slice(0, ply - 1)); setPly(ply - 1); }}>Truncate</button>
                 )}
               </div>
             </div>
-            <div className="variation-moves">
-              {moves.length === 0 && <p className="studio-muted">Drag pieces on the board or click an engine line to explore.</p>}
-              {moves.map((move, index) => (
-                <button key={`${index}-${move.uci}`} type="button" className="variation-chip" aria-current={ply === index + 1 ? 'step' : undefined} onClick={() => setPly(index + 1)}>
-                  {index % 2 === 0 ? `${Math.floor(index / 2) + 1}. ` : ''}{move.san}
-                </button>
-              ))}
-            </div>
+            {moves.length === 0 ? (
+              <p className="studio-muted studio-empty-pad">Play on the board or select an engine line.</p>
+            ) : (
+              <div className="studio-move-scroll">
+                <table className="studio-move-table" aria-label="Variation move list">
+                  <tbody>
+                    {moveRows.map(row => (
+                      <tr key={row.number}>
+                        <th scope="row">{row.number}.</th>
+                        <td>
+                          <button type="button" className="studio-move-btn" aria-current={ply === row.whitePly ? 'step' : undefined} onClick={() => setPly(row.whitePly)}>
+                            {row.white.san}
+                          </button>
+                        </td>
+                        <td>
+                          {row.black && row.blackPly !== undefined ? (
+                            <button type="button" className="studio-move-btn" aria-current={ply === row.blackPly ? 'step' : undefined} onClick={() => setPly(row.blackPly!)}>
+                              {row.black.san}
+                            </button>
+                          ) : null}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
-        </div>
+        </aside>
       </div>
     </section>
   );

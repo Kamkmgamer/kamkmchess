@@ -17,10 +17,10 @@ const MARKER_GRADES = new Set<MoveGrade>([
 export function EvaluationChart({ points, selectedPly, onSelect }: Props) {
   const clipId = useId();
   if (points.length === 0) return null;
-  const width = 360;
-  const height = 84;
-  const padX = 6;
-  const padY = 6;
+  const width = 400;
+  const height = 76;
+  const padX = 8;
+  const padY = 8;
   const plotW = width - padX * 2;
   const plotH = height - padY * 2;
   const midY = padY + plotH / 2;
@@ -45,19 +45,18 @@ export function EvaluationChart({ points, selectedPly, onSelect }: Props) {
       <svg viewBox={`0 0 ${width} ${height}`} className="eval-chart-svg" role="img" aria-label="Game evaluation over time">
         <defs>
           <clipPath id={aboveId}>
-            <rect x={padX} y={padY} width={plotW} height={plotH / 2} />
+            <rect x={0} y={0} width={width} height={midY} />
           </clipPath>
           <clipPath id={belowId}>
-            <rect x={padX} y={midY} width={plotW} height={plotH / 2} />
+            <rect x={0} y={midY} width={width} height={height - midY} />
           </clipPath>
         </defs>
-        <rect x={padX} y={padY} width={plotW} height={plotH} rx={4} className="eval-chart-bg" />
-        <line x1={padX} y1={midY} x2={width - padX} y2={midY} className="eval-chart-midline" />
+        <line x1={0} y1={midY} x2={width} y2={midY} className="eval-chart-midline" />
         <path d={areaPath} className="eval-chart-white-area" clipPath={`url(#${aboveId})`} />
         <path d={areaPath} className="eval-chart-black-area" clipPath={`url(#${belowId})`} />
         <path d={linePath} fill="none" strokeLinejoin="round" className="eval-chart-line" />
         {selectedX !== null && (
-          <line x1={selectedX} y1={padY} x2={selectedX} y2={height - padY} className="eval-chart-cursor" />
+          <line x1={selectedX} y1={0} x2={selectedX} y2={height} className="eval-chart-cursor" />
         )}
         {points.map((pt, i) => {
           const isKeyMarker = MARKER_GRADES.has(pt.grade);
@@ -68,10 +67,10 @@ export function EvaluationChart({ points, selectedPly, onSelect }: Props) {
             <g key={pt.ply} className="eval-chart-hit" onClick={() => onSelect(pt.ply)}>
               <title>{`${pt.label} · ${pt.mate !== null ? `M${Math.abs(pt.mate)}` : `${pt.whiteCp >= 0 ? '+' : ''}${(pt.whiteCp / 100).toFixed(1)}`}`}</title>
               <rect
-                x={Math.max(padX, cx - Math.max(4, plotW / Math.max(2, points.length * 2)))}
-                y={padY}
+                x={Math.max(0, cx - Math.max(4, plotW / Math.max(2, points.length * 2)))}
+                y={0}
                 width={Math.max(8, plotW / Math.max(1, points.length))}
-                height={plotH}
+                height={height}
                 fill="transparent"
                 style={{ cursor: 'pointer' }}
               />
@@ -79,7 +78,7 @@ export function EvaluationChart({ points, selectedPly, onSelect }: Props) {
                 <circle
                   cx={cx}
                   cy={cy}
-                  r={isSelected ? 4.4 : 2.9}
+                  r={isSelected ? 4.2 : 2.8}
                   fill={dotColor}
                   stroke={isSelected ? 'var(--panel)' : 'none'}
                   strokeWidth={isSelected ? 1.5 : 0}
@@ -90,7 +89,7 @@ export function EvaluationChart({ points, selectedPly, onSelect }: Props) {
           );
         })}
         {selectedX !== null && selectedY !== null && (
-          <circle cx={selectedX} cy={selectedY} r={4.4} fill="none" stroke="var(--ink)" strokeWidth={1.35} style={{ pointerEvents: 'none' }} />
+          <circle cx={selectedX} cy={selectedY} r={4.2} fill="none" stroke="var(--ink)" strokeWidth={1.35} style={{ pointerEvents: 'none' }} />
         )}
       </svg>
     </div>

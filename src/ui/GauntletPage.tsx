@@ -419,9 +419,9 @@ export default function GauntletPage({ connectionStore, namespace, onClose, onRe
   return (
     <section className="focus-page studio-page" aria-label="Match series gauntlet">
       <div className="panel-heading studio-heading">
-        <div>
-          <h2>Match series &amp; Gauntlet</h2>
-          <p>Run multi-game head-to-head series alternating colors with live evaluation and full PGN export.</p>
+        <div className="studio-heading-copy">
+          <h2>Match series</h2>
+          <p>Head-to-head automated series with alternating colors and PGN export.</p>
         </div>
         <IconButton icon="close" label="Close match series" onClick={() => { stopSeries(); onClose(); }} />
       </div>
@@ -441,73 +441,82 @@ export default function GauntletPage({ connectionStore, namespace, onClose, onRe
               allowPremove={false}
             />
           </div>
-          <p className="studio-muted" role="status" style={{ marginTop: 10 }}>{liveLabel}</p>
-          {error && <p className="studio-error" role="alert">{error}</p>}
+          <p className="studio-board-status with-eval-offset" role="status">{liveLabel}</p>
+          {error && <p className="studio-error with-eval-offset" role="alert">{error}</p>}
         </div>
 
-        <div className="studio-side-panel">
-          <div className="studio-card">
-            <h3>Series setup</h3>
-            <div className="gauntlet-config">
-              <div className="gauntlet-config-row">
-                <label>Contender A
-                  <select disabled={running} value={kindA} onChange={e => setKindA(e.target.value as 'engine' | 'ai')}>
-                    <option value="engine">Stockfish engine</option>
-                    {aiCatalog.length > 0 && <option value="ai">Connected AI model</option>}
+        <aside className="studio-inspector" aria-label="Series configuration and scoreboard">
+          <div className="studio-section">
+            <div className="studio-section-head">
+              <h3>Series setup</h3>
+            </div>
+
+            <div className="gauntlet-group">
+              <p className="gauntlet-group-title">Contender A</p>
+              <div className={`gauntlet-fields${kindA === 'ai' ? ' two-col' : ''}`}>
+                <label>Type
+                  <select aria-label="Contender A" disabled={running} value={kindA} onChange={e => setKindA(e.target.value as 'engine' | 'ai')}>
+                    <option value="engine">Stockfish</option>
+                    {aiCatalog.length > 0 && <option value="ai">AI model</option>}
                   </select>
                 </label>
                 {kindA === 'engine' ? (
                   <>
-                    <label>Engine A
-                      <select disabled={running} value={engineIdA} onChange={e => setEngineIdA(e.target.value as BrowserEngineId)}>
+                    <label>Engine
+                      <select aria-label="Engine A" disabled={running} value={engineIdA} onChange={e => setEngineIdA(e.target.value as BrowserEngineId)}>
                         {(Object.keys(BROWSER_ENGINES) as BrowserEngineId[]).map(id => <option key={id} value={id}>{BROWSER_ENGINES[id].name}</option>)}
                       </select>
                     </label>
-                    <label>Strength A
-                      <select disabled={running} value={eloA} onChange={e => setEloA(e.target.value)}>
+                    <label>Strength
+                      <select aria-label="Strength A" disabled={running} value={eloA} onChange={e => setEloA(e.target.value)}>
                         {ENGINE_ELO_PRESETS.map(p => <option key={p.label} value={p.elo === undefined ? '' : String(p.elo)}>{p.label}</option>)}
                       </select>
                     </label>
                   </>
                 ) : (
-                  <label>Model A
-                    <select disabled={running} value={aiIdA} onChange={e => setAiIdA(e.target.value)}>
+                  <label>Model
+                    <select aria-label="Model A" disabled={running} value={aiIdA} onChange={e => setAiIdA(e.target.value)}>
                       {aiCatalog.map(m => <option key={m.id} value={m.id}>{m.displayName}</option>)}
                     </select>
                   </label>
                 )}
               </div>
+            </div>
 
-              <div className="gauntlet-config-row">
-                <label>Contender B
-                  <select disabled={running} value={kindB} onChange={e => setKindB(e.target.value as 'engine' | 'ai')}>
-                    <option value="engine">Stockfish engine</option>
-                    {aiCatalog.length > 0 && <option value="ai">Connected AI model</option>}
+            <div className="gauntlet-group">
+              <p className="gauntlet-group-title">Contender B</p>
+              <div className={`gauntlet-fields${kindB === 'ai' ? ' two-col' : ''}`}>
+                <label>Type
+                  <select aria-label="Contender B" disabled={running} value={kindB} onChange={e => setKindB(e.target.value as 'engine' | 'ai')}>
+                    <option value="engine">Stockfish</option>
+                    {aiCatalog.length > 0 && <option value="ai">AI model</option>}
                   </select>
                 </label>
                 {kindB === 'engine' ? (
                   <>
-                    <label>Engine B
-                      <select disabled={running} value={engineIdB} onChange={e => setEngineIdB(e.target.value as BrowserEngineId)}>
+                    <label>Engine
+                      <select aria-label="Engine B" disabled={running} value={engineIdB} onChange={e => setEngineIdB(e.target.value as BrowserEngineId)}>
                         {(Object.keys(BROWSER_ENGINES) as BrowserEngineId[]).map(id => <option key={id} value={id}>{BROWSER_ENGINES[id].name}</option>)}
                       </select>
                     </label>
-                    <label>Strength B
-                      <select disabled={running} value={eloB} onChange={e => setEloB(e.target.value)}>
+                    <label>Strength
+                      <select aria-label="Strength B" disabled={running} value={eloB} onChange={e => setEloB(e.target.value)}>
                         {ENGINE_ELO_PRESETS.map(p => <option key={p.label} value={p.elo === undefined ? '' : String(p.elo)}>{p.label}</option>)}
                       </select>
                     </label>
                   </>
                 ) : (
-                  <label>Model B
-                    <select disabled={running} value={aiIdB} onChange={e => setAiIdB(e.target.value)}>
+                  <label>Model
+                    <select aria-label="Model B" disabled={running} value={aiIdB} onChange={e => setAiIdB(e.target.value)}>
                       {aiCatalog.map(m => <option key={m.id} value={m.id}>{m.displayName}</option>)}
                     </select>
                   </label>
                 )}
               </div>
+            </div>
 
-              <div className="gauntlet-config-row">
+            <div className="gauntlet-group">
+              <div className="gauntlet-fields">
                 <label>Games
                   <select disabled={running} value={gameCount} onChange={e => setGameCount(Number(e.target.value))}>
                     <option value={2}>2 games</option>
@@ -516,48 +525,52 @@ export default function GauntletPage({ connectionStore, namespace, onClose, onRe
                     <option value={10}>10 games</option>
                   </select>
                 </label>
-                <label>Starting positions
-                  <select disabled={running} value={startMode} onChange={e => setStartMode(e.target.value as 'standard' | 'openings' | 'chess960')}>
-                    <option value="openings">Curated openings</option>
+                <label>Positions
+                  <select aria-label="Starting positions" disabled={running} value={startMode} onChange={e => setStartMode(e.target.value as 'standard' | 'openings' | 'chess960')}>
+                    <option value="openings">Openings</option>
                     <option value="chess960">Freestyle 960</option>
-                    <option value="standard">Standard start</option>
+                    <option value="standard">Standard</option>
                   </select>
                 </label>
-                <label>Engine think
-                  <select disabled={running} value={thinkMs} onChange={e => setThinkMs(Number(e.target.value))}>
+                <label>Think
+                  <select aria-label="Engine think" disabled={running} value={thinkMs} onChange={e => setThinkMs(Number(e.target.value))}>
                     <option value={100}>0.1s</option>
                     <option value={250}>0.25s</option>
                     <option value={1000}>1s</option>
                   </select>
                 </label>
               </div>
-              <div className="studio-actions">
-                {!running ? (
-                  <button type="button" className="button primary" disabled={!contenderA || !contenderB} onClick={() => void handleStart()}>Start series</button>
-                ) : (
-                  <button type="button" className="button secondary" onClick={stopSeries}>Stop series</button>
-                )}
-                {games.length > 0 && <button type="button" className="button quiet" onClick={copyAllPgn}>{copiedPgn ? 'Series PGN copied' : 'Copy series PGN'}</button>}
-              </div>
+            </div>
+
+            <div className="studio-actions">
+              {!running ? (
+                <button type="button" className="button primary" disabled={!contenderA || !contenderB} onClick={() => void handleStart()}>Start series</button>
+              ) : (
+                <button type="button" className="button secondary" onClick={stopSeries}>Stop series</button>
+              )}
+              {games.length > 0 && <button type="button" className="button quiet" onClick={copyAllPgn}>{copiedPgn ? 'Series PGN copied' : 'Copy series PGN'}</button>}
             </div>
           </div>
 
-          <div className="studio-card">
-            <h3>Scoreboard</h3>
-            <div className="gauntlet-score">
-              <div><span>{contenderA?.label ?? 'A'}</span><strong>{totals.a}</strong></div>
-              <div><span>Draws</span><strong>{totals.draws}</strong></div>
-              <div><span>{contenderB?.label ?? 'B'}</span><strong>{totals.b}</strong></div>
+          <div className="studio-section studio-section-flush">
+            <div className="studio-section-head">
+              <h3>Scoreboard</h3>
+              {(totals.illegalA > 0 || totals.illegalB > 0) && (
+                <span className="studio-muted">Retries: {totals.illegalA} / {totals.illegalB}</span>
+              )}
             </div>
-            {(totals.illegalA > 0 || totals.illegalB > 0) && (
-              <p className="studio-muted">Illegal move retries: A = {totals.illegalA}, B = {totals.illegalB}</p>
-            )}
+            <div className="gauntlet-score">
+              <div className="gauntlet-score-cell"><span title={contenderA?.label ?? 'A'}>{contenderA?.label ?? 'A'}</span><strong>{totals.a}</strong></div>
+              <div className="gauntlet-score-cell"><span>Draws</span><strong>{totals.draws}</strong></div>
+              <div className="gauntlet-score-cell"><span title={contenderB?.label ?? 'B'}>{contenderB?.label ?? 'B'}</span><strong>{totals.b}</strong></div>
+            </div>
             <div className="gauntlet-games">
-              {games.length === 0 && <p className="studio-muted">Completed games will appear here with instant Review &amp; Video export.</p>}
-              {games.map(g => (
+              {games.length === 0 ? (
+                <p className="studio-muted studio-empty-pad">Completed rounds appear here with Review and Video links.</p>
+              ) : games.map(g => (
                 <div key={g.round} className="gauntlet-game-row">
-                  <span><strong>#{g.round}</strong> {g.whiteName} vs {g.blackName} · {g.winner === 'draw' ? '½-½' : g.winner === 'white' ? '1-0' : '0-1'} ({g.reason})</span>
-                  <div className="button-row">
+                  <span className="gauntlet-game-summary"><strong>#{g.round}</strong> {g.whiteName} vs {g.blackName} · {g.winner === 'draw' ? '½-½' : g.winner === 'white' ? '1-0' : '0-1'} ({g.reason})</span>
+                  <div className="studio-section-tools">
                     <button type="button" className="button quiet" onClick={() => onReview(g.replay)}>Review</button>
                     <button type="button" className="button quiet" onClick={() => onMakeVideo(g.replay)}>Video</button>
                   </div>
@@ -565,7 +578,7 @@ export default function GauntletPage({ connectionStore, namespace, onClose, onRe
               ))}
             </div>
           </div>
-        </div>
+        </aside>
       </div>
     </section>
   );

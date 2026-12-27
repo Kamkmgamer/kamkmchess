@@ -104,65 +104,67 @@ export default function SavedGamesPage({
   return (
     <section className="focus-page studio-page" aria-label="Saved games">
       <div className="panel-heading studio-heading">
-        <div>
+        <div className="studio-heading-copy">
           <h2>Saved games</h2>
-          <p>Local games stored on this device. Resume, review, analyze, export PGN, or make a video.</p>
+          <p>Local games stored on this device.</p>
         </div>
         <IconButton icon="close" label="Close saved games" onClick={onClose} />
       </div>
 
-      <div className="studio-card" style={{ marginBottom: 16 }}>
-        <div className="studio-card-head">
+      <div className="studio-inspector">
+        <div className="library-toolbar">
           <input
             type="search"
             aria-label="Filter saved games"
             placeholder="Filter by player, opening, or result…"
             value={query}
             onChange={e => setQuery(e.target.value)}
-            style={{ flex: '1 1 240px' }}
           />
-          <span className="studio-muted">{filtered.length} of {games.length} games</span>
+          <span className="library-count">{filtered.length} of {games.length}</span>
         </div>
-        {notice && <p className="studio-muted" role="status">{notice}</p>}
-      </div>
+        {notice && <p className="library-notice" role="status">{notice}</p>}
 
-      {loading ? (
-        <p className="studio-muted">Loading saved games…</p>
-      ) : filtered.length === 0 ? (
-        <div className="studio-card"><p className="studio-muted">No saved local games found.</p></div>
-      ) : (
-        <div className="library-list">
-          {filtered.map(game => {
-            const white = seatLabel(game.selections.players.white, 'white');
-            const black = seatLabel(game.selections.players.black, 'black');
-            const opening = formatOpening(detectOpening(game.rules.moves, game.rules.startingFen));
-            const updated = game.clocks.lastReconciledAtMs ? new Date(game.clocks.lastReconciledAtMs).toLocaleString() : '';
-            const isActive = game.gameId === activeGameId;
-            return (
-              <article key={game.gameId} className="library-row" data-active={isActive || undefined}>
-                <div className="library-info">
-                  <strong>{white} vs {black}{isActive ? ' · Current' : ''}</strong>
-                  <span className="library-meta">
-                    {resultSummary(game)} · {game.rules.moves.length} plies{opening ? ` · ${opening}` : ''}{updated ? ` · ${updated}` : ''}
-                  </span>
-                </div>
-                <div className="studio-actions">
-                  {!isActive && <button type="button" className="button primary" onClick={() => void onOpenGame(game.gameId)}>Open</button>}
-                  {game.result.kind === 'final' && game.rules.moves.length > 0 && (
-                    <>
-                      <button type="button" className="button secondary" onClick={() => handleReplay(game, 'review')}>Review</button>
-                      <button type="button" className="button secondary" onClick={() => handleReplay(game, 'video')}>Video</button>
-                    </>
-                  )}
-                  <button type="button" className="button quiet" onClick={() => onAnalyzeGame(game, { white, black })}>Analyze</button>
-                  <button type="button" className="button quiet" onClick={() => handleCopyPgn(game)}>Copy PGN</button>
-                  {!isActive && <button type="button" className="button quiet" onClick={() => void handleDelete(game.gameId)}>Delete</button>}
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      )}
+        {loading ? (
+          <p className="studio-muted studio-empty-pad">Loading saved games…</p>
+        ) : filtered.length === 0 ? (
+          <p className="studio-muted studio-empty-pad">No saved local games found.</p>
+        ) : (
+          <div className="library-list">
+            {filtered.map(game => {
+              const white = seatLabel(game.selections.players.white, 'white');
+              const black = seatLabel(game.selections.players.black, 'black');
+              const opening = formatOpening(detectOpening(game.rules.moves, game.rules.startingFen));
+              const updated = game.clocks.lastReconciledAtMs ? new Date(game.clocks.lastReconciledAtMs).toLocaleString() : '';
+              const isActive = game.gameId === activeGameId;
+              return (
+                <article key={game.gameId} className="library-row" data-active={isActive || undefined}>
+                  <div className="library-info">
+                    <div className="library-title-line">
+                      <strong>{white} vs {black}</strong>
+                      {isActive && <span className="library-current-word">Current</span>}
+                    </div>
+                    <span className="library-meta">
+                      {resultSummary(game)} · {game.rules.moves.length} plies{opening ? ` · ${opening}` : ''}{updated ? ` · ${updated}` : ''}
+                    </span>
+                  </div>
+                  <div className="studio-actions">
+                    {!isActive && <button type="button" className="button primary" onClick={() => void onOpenGame(game.gameId)}>Open</button>}
+                    {game.result.kind === 'final' && game.rules.moves.length > 0 && (
+                      <>
+                        <button type="button" className="button secondary" onClick={() => handleReplay(game, 'review')}>Review</button>
+                        <button type="button" className="button secondary" onClick={() => handleReplay(game, 'video')}>Video</button>
+                      </>
+                    )}
+                    <button type="button" className="button quiet" onClick={() => onAnalyzeGame(game, { white, black })}>Analyze</button>
+                    <button type="button" className="button quiet" onClick={() => handleCopyPgn(game)}>Copy PGN</button>
+                    {!isActive && <button type="button" className="button quiet" onClick={() => void handleDelete(game.gameId)}>Delete</button>}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </div>
     </section>
   );
 }

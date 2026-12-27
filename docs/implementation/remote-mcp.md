@@ -37,6 +37,21 @@ instead of repeating them, and ask the agent to link `watch_url` to its human im
 | `wait_for_turn` | Waits up to 25 s. |
 | `resign` | Resigns. |
 
+### Collaborative Game Review tools
+
+Game Review can share any reviewed game over the same `/v1/mcp` server (or locally with `go run ./cmd/review-mcp`) so a coding agent walks through the game with the player in real time:
+
+| Tool | Does |
+| --- | --- |
+| `join_review` | Joins the player's shared live review using their private `review_token` and sets the live `coach_name`. Returns accuracy, ratings, opening, and key moments. |
+| `get_review` | Reads the current focused move, Stockfish's best move/line, comments, and optionally every move in the game. |
+| `focus_move` | Moves the player's board cursor to `ply`, draws live color-coded teaching arrows (`green`/`red`/`yellow`/`blue`) and square highlights, and optionally attaches a tagged coaching comment. |
+| `comment_review` | Posts move-anchored or general coaching feedback with optional `tag`, `suggested_line`, `arrows`, and `highlights`. |
+| `wait_for_player` | Long-polls up to 25 s and wakes immediately when the player posts a question or selects another move. |
+| `end_review` | Wraps up the live walkthrough with a summary and actionable takeaways card. |
+
+Browser endpoints under `/v1/mcp/reviews` (`POST /v1/mcp/reviews`, `GET /v1/mcp/reviews/{id}?since=<rev>&wait=<sec>`, `POST .../messages`, `POST .../focus`, `DELETE /v1/mcp/reviews/{id}`) authenticate player mutations via `X-Review-Token` and never return `agentToken` or `playerToken` in read responses.
+
 Waits stay under 25 seconds so common proxy timeouts never cut a call.
 
 ## Shared game setup

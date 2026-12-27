@@ -60,18 +60,18 @@ export default function PgnImportPage({ onClose, onReview, onMakeVideo, onAnalyz
   return (
     <section className="focus-page studio-page" aria-label="Import PGN">
       <div className="panel-heading studio-heading">
-        <div>
+        <div className="studio-heading-copy">
           <h2>Import PGN</h2>
-          <p>Paste a game from Lichess, Chess.com, or any PGN file to review, analyze, or make a video recap.</p>
+          <p>Paste or upload a PGN to review, analyze, or export video.</p>
         </div>
         <IconButton icon="close" label="Close PGN import" onClick={onClose} />
       </div>
 
-      <div className="studio-two-col">
-        <div className="studio-card">
-          <div className="studio-card-head">
+      <div className="studio-split-frame">
+        <div className="studio-pane">
+          <div className="studio-section-head">
             <label htmlFor="pgn-import-textarea"><strong>PGN movetext</strong></label>
-            <div className="button-row">
+            <div className="studio-section-tools">
               <button type="button" className="button quiet" onClick={() => setText(SAMPLE_PGN)}>Load Opera Game</button>
               <button type="button" className="button quiet" onClick={() => fileRef.current?.click()}>Upload .pgn</button>
               <input ref={fileRef} type="file" accept=".pgn,.txt,text/plain" hidden onChange={onFile} />
@@ -80,7 +80,7 @@ export default function PgnImportPage({ onClose, onReview, onMakeVideo, onAnalyz
           <textarea
             id="pgn-import-textarea"
             className="pgn-textarea"
-            rows={12}
+            rows={14}
             placeholder="[White &quot;Alice&quot;]&#10;[Black &quot;Bob&quot;]&#10;&#10;1. e4 e5 2. Nf3 Nc6 ..."
             spellCheck={false}
             value={text}
@@ -89,12 +89,14 @@ export default function PgnImportPage({ onClose, onReview, onMakeVideo, onAnalyz
           {(fileError || parsed.error) && <p className="studio-error" role="alert">{fileError || parsed.error}</p>}
         </div>
 
-        <div className="studio-card">
-          <h3>Game preview</h3>
+        <div className="studio-pane">
+          <div className="studio-section-head">
+            <h3>Game preview</h3>
+            {parsed.game && <span className="studio-muted">{parsed.game.moves.length} plies{opening ? ` · ${opening}` : ''}</span>}
+          </div>
           {parsed.game && previewPos ? (
             <>
               <p className="studio-game-title"><strong>{parsed.game.white}</strong> vs <strong>{parsed.game.black}</strong> · {parsed.game.resultToken}</p>
-              <p className="studio-muted">{parsed.game.moves.length} plies{opening ? ` · ${opening}` : ''}</p>
               <div className="studio-mini-board">
                 <ChessBoard
                   orientation="white"
@@ -107,7 +109,7 @@ export default function PgnImportPage({ onClose, onReview, onMakeVideo, onAnalyz
                   allowPremove={false}
                 />
               </div>
-              <div className="studio-actions">
+              <div className="studio-pgn-actions">
                 <button type="button" className="button primary" onClick={() => onReview(parsed.game!.replay)}>Review game</button>
                 <button type="button" className="button secondary" onClick={() => onMakeVideo(parsed.game!.replay)}>Make a video</button>
                 <button type="button" className="button secondary" onClick={() => onAnalyze(parsed.game!)}>Open analysis</button>
@@ -115,7 +117,7 @@ export default function PgnImportPage({ onClose, onReview, onMakeVideo, onAnalyz
               </div>
             </>
           ) : (
-            <p className="studio-muted">Paste or upload a valid PGN to unlock Stockfish review, interactive analysis, and browser video export.</p>
+            <p className="studio-muted">Paste or upload a valid PGN on the left to preview the position and open it in Review or Analysis.</p>
           )}
         </div>
       </div>
