@@ -18,6 +18,12 @@ describe('SpectatorPanel identity', () => {
     expect(html).not.toContain('Change name');
   });
 
+  it('shows the audience as the eye and a number, naming it only for screen readers', () => {
+    const html = renderToStaticMarkup(<SpectatorPanel hosted={hosted} defaultName="" />);
+    expect(html).toContain('title="3 watching"');
+    expect(html).toContain('<span class="sr-only"> watching</span>');
+  });
+
   it('lets a guest change their name from the composer', () => {
     const html = renderToStaticMarkup(<SpectatorPanel hosted={hosted} defaultName="" />);
     expect(html).not.toContain('Chatting as');

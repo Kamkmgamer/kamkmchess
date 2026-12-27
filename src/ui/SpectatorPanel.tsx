@@ -204,9 +204,9 @@ export function SpectatorPanel({ hosted, defaultName, accountName = null, hidden
         <span className="chat-faces" aria-hidden="true">
           {chatters.map(person => <span key={person} className="chat-avatar small" style={hueStyle(person)}>{initials(person)}</span>)}
         </span>
-        <span className="spectator-count">
+        <span className="spectator-count" title={`${viewers} watching`}>
           <Icon name="eye" />
-          <span><span className="count-roll" key={viewers}>{viewers}</span> watching</span>
+          <span><span className="count-roll" key={viewers}>{viewers}</span><span className="sr-only"> watching</span></span>
         </span>
       </div>
       <div className="spectator-feed-frame">
